@@ -36746,6 +36746,13 @@ sbasssta
 @source:novation/drumsta.cpp
 drumsta
 
+@source:nsm/f8.cpp
+rtduplex
+
+@source:nsm/st95.cpp
+nsm95eii
+nsmst95
+
 @source:oberheim/dmx.cpp
 obdmx
 

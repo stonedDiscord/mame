@@ -1,0 +1,153 @@
+// license:BSD-3-Clause
+// copyright-holders:hypocrite
+/******************************************************************************
+
+NSM F8 - Rotamint Duplex
+
+Board photograph: Automatenplatinen/Photo/f8.jpg
+PCB markings: Ersatzteil-Nr. 111 147, Sach-Nr. 217 438.
+
+Partial component-side layout, oriented as in the photograph with the edge
+connector at the bottom. Positions are approximate; the board is cropped.
+
+  ________________________________________________
+  | [3853PC SMI]        |A|       |A| |A|        |
+  |                     |6|       |7| |8|        |
+  | [3850PC CPU]        [74LS139] [74LS155]      |
+  |                                              |
+  |     [XTAL] [74LS04] [74LS374] [74LS374]      |
+  |                                              |
+  |                     [74LS374] [74LS374]      |
+  |============== edge connector ================|
+
+Visible components:
+- Fairchild 3850PC CPU and separate 3853PC static memory interface/timer.
+  This is not a single-chip F3870 implementation.
+- Three 2KB program EPROMs labelled A111156/A111157/A111158 at A6/A7/A8.
+- SN74LS139N dual 2-to-4 decoder at B6.
+- SN74LS155N dual 2-to-4 decoder/demultiplexer at B8.
+- SN74LS374N octal D-type flip-flops at C6/C8/D6/D8. These are candidates
+  for the memory-mapped output latches; chip selects are not yet traced.
+- SN74LS04N hex inverter at D5 and crystal Q4 (frequency unreadable).
+
+TODO: Peripheral decoding is incomplete.
+
+*******************************************************************************/
+
+#include "emu.h"
+
+#include "cpu/f8/f8.h"
+#include "machine/er1400.h"
+#include "machine/f3853.h"
+#include "machine/timer.h"
+
+namespace {
+
+class nsmf8_state : public driver_device
+{
+public:
+	nsmf8_state(const machine_config &mconfig, device_type type, const char *tag) :
+		driver_device(mconfig, type, tag),
+		m_maincpu(*this, "maincpu"),
+		m_f3853(*this, "f3853"),
+		m_earom(*this, "earom")
+	{ }
+
+	void rtduplex(machine_config &config) ATTR_COLD;
+
+protected:
+	virtual void machine_start() override ATTR_COLD;
+
+private:
+	required_device<f8_cpu_device> m_maincpu;
+	required_device<f3853_device> m_f3853;
+	required_device<er1400_device> m_earom;
+
+	u16 m_ram_address = 0;
+
+	void rtduplex_mem(address_map &map) ATTR_COLD;
+	void rtduplex_io(address_map &map) ATTR_COLD;
+
+	void ram_address_w(u8 data);
+	void digit_w(u8 data);
+	TIMER_DEVICE_CALLBACK_MEMBER(external_interrupt);
+};
+
+void nsmf8_state::machine_start()
+{
+	save_item(NAME(m_ram_address));
+}
+
+/*******************************************************************************
+    Address Maps
+*******************************************************************************/
+
+void nsmf8_state::rtduplex_mem(address_map &map)
+{
+	map(0x0000, 0x17ff).rom().region("maincpu", 0);
+}
+
+void nsmf8_state::rtduplex_io(address_map &map)
+{
+	map(0x00, 0x0b).w(FUNC(nsmf8_state::ram_address_w)); /* Placeholder - actual I/O wiring unknown */
+	// Startup writes vector $1600 and control $01: external interrupt at $1680.
+	map(0x0c, 0x0f).rw(m_f3853, FUNC(f3853_device::read), FUNC(f3853_device::write));
+	map(0x10, 0x17).w(FUNC(nsmf8_state::digit_w));       /* Digit segment output */
+}
+
+/*******************************************************************************
+    Input Ports (placeholder - to be filled based on actual hardware)
+*******************************************************************************/
+
+static INPUT_PORTS_START( rtduplex )
+
+INPUT_PORTS_END
+
+void nsmf8_state::ram_address_w(u8 data)
+{
+	m_ram_address = data; /* Handle address writing to PSU registers */
+}
+
+void nsmf8_state::digit_w(u8 data)
+{
+	/* Placeholder for segment digit handling */
+}
+
+TIMER_DEVICE_CALLBACK_MEMBER(nsmf8_state::external_interrupt)
+{
+	// The F3853 latches the edge and holds INT REQ until acknowledged.
+	m_f3853->ext_int_w(1);
+	m_f3853->ext_int_w(0);
+}
+
+void nsmf8_state::rtduplex(machine_config &config)
+{
+	// Separate 3850 CPU and 3853 SMI; clock frequency is provisional.
+	F8(config, m_maincpu, 8'000'000 / 2);
+	m_maincpu->set_addrmap(AS_PROGRAM, &nsmf8_state::rtduplex_mem);
+	m_maincpu->set_addrmap(AS_IO, &nsmf8_state::rtduplex_io);
+
+	F3853(config, m_f3853, 8'000'000 / 2);
+	m_f3853->int_req_callback().set_inputline(m_maincpu, F8_INPUT_LINE_INT_REQ);
+	m_maincpu->int_cycle_callback().set(m_f3853, FUNC(f3853_device::int_acknowledge));
+
+	// TODO: identify the external interrupt source and frequency. Startup counts
+	// repeated external interrupts before enabling the F3853's internal timer.
+	// Use a provisional 50 Hz pulse source pending verification of the hardware.
+	TIMER(config, "external_interrupt").configure_periodic(FUNC(nsmf8_state::external_interrupt), attotime::from_hz(50));
+
+	ER1400(config, m_earom);
+}
+
+ROM_START( rtduplex )
+	ROM_REGION( 0x1800, "maincpu", 0 )
+	ROM_LOAD( "a111156.a6", 0x0000, 0x0800, CRC(80cfba5d) SHA1(26c65501806b630173ef8db424c7fcfe21958082) )
+	ROM_LOAD( "a111157.a7", 0x0800, 0x0800, CRC(5755b22b) SHA1(56602a117d2418e24b27e95a4ecf26b8045f2d94) )
+	ROM_LOAD( "a111158.a8", 0x1000, 0x0800, CRC(d5eb9bc5) SHA1(3742ebfada503a756be5a8851950250c4d8af51b) )
+ROM_END
+
+} // anonymous namespace
+
+
+//   YEAR  NAME       PARENT  COMPAT  MACHINE    INPUT      CLASS           INIT        COMPANY, FULLNAME, FLAGS
+SYST( 1982, rtduplex,  0,      0,      rtduplex, rtduplex, nsmf8_state, empty_init, "NSM", "Rotamint Duplex", MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
