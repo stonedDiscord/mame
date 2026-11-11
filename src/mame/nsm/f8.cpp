@@ -162,12 +162,15 @@ TIMER_DEVICE_CALLBACK_MEMBER(nsmf8_state::external_interrupt)
 
 void nsmf8_state::rtduplex(machine_config &config)
 {
-	// Separate 3850 CPU and 3853 SMI; clock frequency is provisional.
-	F8(config, m_maincpu, 8'000'000 / 2);
+	// Separate 3850 CPU and 3853 SMI. The startup loop measures the
+	// 50 Hz external interrupt period; its count implies a 1 MHz clock.
+	// Each poll takes 124 clocks, with about 160 polls per interrupt.
+	// TODO: verify the oscillator frequency and divider on the PCB.
+	F8(config, m_maincpu, 1'000'000);
 	m_maincpu->set_addrmap(AS_PROGRAM, &nsmf8_state::rtduplex_mem);
 	m_maincpu->set_addrmap(AS_IO, &nsmf8_state::rtduplex_io);
 
-	F3853(config, m_f3853, 8'000'000 / 2);
+	F3853(config, m_f3853, 1'000'000);
 	m_f3853->int_req_callback().set_inputline(m_maincpu, F8_INPUT_LINE_INT_REQ);
 	m_maincpu->int_cycle_callback().set(m_f3853, FUNC(f3853_device::int_acknowledge));
 
