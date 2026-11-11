@@ -40,6 +40,9 @@ TODO: Peripheral decoding is incomplete.
 #include "machine/er1400.h"
 #include "machine/f3853.h"
 #include "machine/timer.h"
+#include "video/pwm.h"
+
+#include "rtduplex.lh"
 
 namespace {
 
@@ -50,7 +53,8 @@ public:
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
 		m_f3853(*this, "f3853"),
-		m_earom(*this, "earom")
+		m_earom(*this, "earom"),
+		m_display(*this, "display")
 	{ }
 
 	void rtduplex(machine_config &config) ATTR_COLD;
@@ -62,6 +66,10 @@ private:
 	required_device<f8_cpu_device> m_maincpu;
 	required_device<f3853_device> m_f3853;
 	required_device<er1400_device> m_earom;
+	required_device<pwm_display_device> m_display;
+
+	u8 m_digit_select = 7;
+	u8 m_segments[2] = { 0xff, 0xff };
 
 	u16 m_ram_address = 0;
 
@@ -69,13 +77,17 @@ private:
 	void rtduplex_io(address_map &map) ATTR_COLD;
 
 	void ram_address_w(u8 data);
-	void digit_w(u8 data);
+	void digit_select_w(u8 data);
+	void segments_w(offs_t offset, u8 data);
+	void update_display();
 	TIMER_DEVICE_CALLBACK_MEMBER(external_interrupt);
 };
 
 void nsmf8_state::machine_start()
 {
 	save_item(NAME(m_ram_address));
+	save_item(NAME(m_digit_select));
+	save_item(NAME(m_segments));
 }
 
 /*******************************************************************************
@@ -85,6 +97,9 @@ void nsmf8_state::machine_start()
 void nsmf8_state::rtduplex_mem(address_map &map)
 {
 	map(0x0000, 0x17ff).rom().region("maincpu", 0);
+	map(0x0800, 0x0800).w(FUNC(nsmf8_state::segments_w));
+	map(0x3000, 0x3000).lw8(NAME([this](u8 data) { segments_w(1, data); }));
+	map(0x5000, 0x5000).w(FUNC(nsmf8_state::digit_select_w));
 }
 
 void nsmf8_state::rtduplex_io(address_map &map)
@@ -92,7 +107,6 @@ void nsmf8_state::rtduplex_io(address_map &map)
 	map(0x00, 0x0b).w(FUNC(nsmf8_state::ram_address_w)); /* Placeholder - actual I/O wiring unknown */
 	// Startup writes vector $1600 and control $01: external interrupt at $1680.
 	map(0x0c, 0x0f).rw(m_f3853, FUNC(f3853_device::read), FUNC(f3853_device::write));
-	map(0x10, 0x17).w(FUNC(nsmf8_state::digit_w));       /* Digit segment output */
 }
 
 /*******************************************************************************
@@ -108,9 +122,35 @@ void nsmf8_state::ram_address_w(u8 data)
 	m_ram_address = data; /* Handle address writing to PSU registers */
 }
 
-void nsmf8_state::digit_w(u8 data)
+void nsmf8_state::digit_select_w(u8 data)
 {
-	/* Placeholder for segment digit handling */
+	m_digit_select = BIT(data, 4, 3);
+	update_display();
+}
+
+void nsmf8_state::segments_w(offs_t offset, u8 data)
+{
+	m_segments[offset] = data;
+	update_display();
+}
+
+void nsmf8_state::update_display()
+{
+	// The ROM scans seven positions on the first bus. Only positions 4/5
+	// on the second bus carry the two-digit Chancen counter. Physical
+	// ordering within the three displays is inferred from the BCD fields.
+	// Outputs 0-2: Serienspiele, 3-4: Chancen, 5-8: Muenzspeicher.
+	static constexpr int digit_map[7] = { 8, 7, 2, 6, 1, 5, 0 };
+	u16 rows = 0;
+	if (m_digit_select < 7)
+		rows = 1U << digit_map[m_digit_select];
+	m_display->matrix_partial(0, 3, rows, ~m_segments[0] & 0x7f);
+	m_display->matrix_partial(5, 4, rows >> 5, ~m_segments[0] & 0x7f);
+	rows = 0;
+	if (m_digit_select == 4 || m_digit_select == 5)
+		rows = 1U << (m_digit_select == 4 ? 4 : 3);
+	// Update only the two counter rows, preserving the first segment bus.
+	m_display->matrix_partial(3, 2, rows >> 3, ~m_segments[1] & 0x7f);
 }
 
 TIMER_DEVICE_CALLBACK_MEMBER(nsmf8_state::external_interrupt)
@@ -137,6 +177,10 @@ void nsmf8_state::rtduplex(machine_config &config)
 	TIMER(config, "external_interrupt").configure_periodic(FUNC(nsmf8_state::external_interrupt), attotime::from_hz(50));
 
 	ER1400(config, m_earom);
+
+	PWM_DISPLAY(config, m_display).set_size(9, 7);
+	m_display->set_segmask(0x1ff, 0x7f);
+	config.set_default_layout(layout_rtduplex);
 }
 
 ROM_START( rtduplex )
