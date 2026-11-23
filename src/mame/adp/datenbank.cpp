@@ -260,14 +260,14 @@ private:
 	uint8_t m_out_aw1;
 	uint8_t m_out_aw2;
 
-	uint8_t m_in_li1;
-	uint8_t m_in_emp1;
-	uint8_t m_in_ma;
-	uint8_t m_in_st;
-	uint8_t m_in_t1;
-	uint8_t m_in_t2;
-	uint8_t m_in_emp2;
-	uint8_t m_in_li2;
+	uint8_t m_in_li1 = 0;
+	uint8_t m_in_emp1 = 0;
+	uint8_t m_in_ma = 0;
+	uint8_t m_in_st = 0;
+	uint8_t m_in_t1 = 0;
+	uint8_t m_in_t2 = 0;
+	uint8_t m_in_emp2 = 0;
+	uint8_t m_in_li2 = 0;
 
 	uint8_t mux_r();
 	void anz_w(bool second, uint8_t data);
@@ -279,6 +279,9 @@ private:
 	void sound_output_w(uint8_t data);
 
 	// External sound board MCU HLE (AT89C2051 program not dumped).
+	// KleineSoundkarte also has four M29F040s and a YAC516 DAC.
+	// Asian Sun uses DUART OPR0/OPR2 for clock/data and the high-byte
+	// bit 0 at $800100 for replies.  Sample playback remains unemulated.
 	bool m_sound_clock = true, m_sound_data = true, m_sound_line = true;
 	uint8_t m_sound_mode = 0, m_sound_bits = 0, m_sound_byte = 0;
 	uint8_t m_sound_reply = 0, m_sound_ident = 0;
@@ -516,6 +519,7 @@ void datenbank_state::gpt_port_w(offs_t offset, uint16_t data, uint16_t mem_mask
 
 void datenbank_state::funland_mem(address_map &map)
 {
+	map.global_mask(0x00ffffff);
 	map(0x000000, 0x0fffff).ram().share("nvram");
 	// controlled by U17 74HC138
 	map(0x800080, 0x800083).rw("acrtc", FUNC(hd63484_device::read16), FUNC(hd63484_device::write16));
@@ -535,6 +539,7 @@ void datenbank_state::funland_mem(address_map &map)
 
 void datenbank_state::mem_map(address_map &map)
 {
+	map.global_mask(0x00ffffff);
 	map(0x000000, 0x0fffff).ram().share("nvram");
 	map(0x000000, 0x0003ff).rom().region("nvram",0x1100);
 	// controlled by U17 74HC138
@@ -553,6 +558,7 @@ void datenbank_state::mem_map(address_map &map)
 
 void datenbank_state::fc7_map(address_map &map)
 {
+	map.global_mask(0x00ffffff);
 	map(0xfffff5, 0xfffff5).r(m_duart, FUNC(mc68681_device::get_irq_vector));
 }
 
@@ -579,6 +585,9 @@ void datenbank_state::machine_start()
 		// Temporary approval-card handshake bypass.  The real card shifts its
 		// response through DUART IP3 and the task records success in dc424.
 		space.install_read_handler(0x0dc424, 0x0dc424, read8smo_delegate(*this, []() { return uint8_t(3); }, "test_card_status_r"));
+		// The periodic check also validates the card's model and approval number.
+		// Keep this with the temporary handshake bypass until the card works.
+		space.install_read_handler(0x0dc42c, 0x0dc42c, read8smo_delegate(*this, []() { return uint8_t(1); }, "test_card_identity_r"));
 	}
 }
 
@@ -610,6 +619,13 @@ static INPUT_PORTS_START( showdownec1 )
 	PORT_BIT( 0x0004, IP_ACTIVE_HIGH, IPT_SLOT_STOP1 )
 	PORT_BIT( 0x0008, IP_ACTIVE_HIGH, IPT_SLOT_STOP2 )
 	PORT_BIT( 0x0010, IP_ACTIVE_HIGH, IPT_GAMBLE_LOW ) // Right
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( asiasun )
+	PORT_INCLUDE(showdownec1)
+
+	PORT_START("DUART_IN")
+	PORT_BIT(0x10, IP_ACTIVE_LOW, IPT_DOOR) PORT_NAME("Service Door") PORT_CODE(KEYCODE_O) PORT_TOGGLE
 INPUT_PORTS_END
 
 void datenbank_state::ramdac_map(address_map &map)
@@ -654,6 +670,7 @@ void datenbank_state::showdownec1(machine_config &config)
 void datenbank_state::funland(machine_config &config)
 {
 	showdownec1(config);
+	m_duart->inport_cb().set([this]() { return ioport("DUART_IN")->read() | (m_zlk_data ? 0x08 : 0x00); });
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);
 	m_duart->outport_cb().append(FUNC(datenbank_state::sound_output_w));
@@ -661,7 +678,7 @@ void datenbank_state::funland(machine_config &config)
 	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_refresh_hz(60);
 	screen.set_vblank_time(ATTOSECONDS_IN_USEC(2500));
-	screen.set_size(384, 280);
+	screen.set_size(640, 480);
 	screen.set_visarea_full();
 	screen.set_screen_update("acrtc", FUNC(hd63484_device::update_screen));
 	screen.set_palette("palette");
@@ -671,12 +688,15 @@ void datenbank_state::funland(machine_config &config)
 	ramdac.set_addrmap(0, &datenbank_state::ramdac_map);
 
 	hd63484_device &acrtc(HD63484(config, "acrtc", 0));
+	// Automatic timing currently reduces the programmed display to two pixels.
+	// Use the board's 640x480 display until its ACRTC timing is understood.
+	acrtc.set_auto_configure_screen(false);
 	acrtc.set_addrmap(0, &datenbank_state::fstation_hd63484_map);
 
 }
 
 ROM_START(asiasun)
-    ROM_REGION16_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
+    ROM_REGION32_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
 	ROM_LOAD("asiasun.bin", 0x00000, 0x100000, CRC(449c5104) SHA1(991a71dbb54547bab6f86263d81f597fabda4964))
 
 	ROM_REGION16_BE( 0x100000, "gfx1", 0 )
@@ -685,21 +705,21 @@ ROM_START(asiasun)
 ROM_END
 
 ROM_START( brisant )
-    ROM_REGION16_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
+    ROM_REGION32_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
 	ROM_LOAD( "loader_rote.bin", 0x00400, 0x00bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x00fc0, 0x00040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "brisant_ec1.xc.dec.bin",     0x001000, 0x052404, CRC(83b81f46) SHA1(5c83bf81f285cac8a918dc5fdcb270a57588a1b9) )
 ROM_END
 
 ROM_START( showdec1 )
-    ROM_REGION16_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
+    ROM_REGION32_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
 	ROM_LOAD( "loader_rote.bin", 0x00400, 0x00bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x00fc0, 0x00040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "showdown_ec1_decrypted.bin", 0x01000, 0x50c04, CRC(39f72304) SHA1(a4c383f83a8c455c59fd16af3608119b1fab4f5b) )
 ROM_END
 
 ROM_START( siriusje )
-    ROM_REGION16_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
+    ROM_REGION32_BE( 0x100000, "nvram", ROMREGION_ERASE00 )
 	ROM_LOAD( "loader_rote.bin", 0x00400, 0x00bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x00fc0, 0x00040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "sirius_jackpot_ext_c2.xc.dec.bin",   0x001000, 0x018804, CRC(010a61e5) SHA1(1117ad3d97f0a08c4111ac52e9bf4edea0b0bac5) )
@@ -709,5 +729,5 @@ ROM_END
 
 GAMEL(1998, showdec1,             0, showdownec1, showdownec1, datenbank_state, empty_init, ROT0, "Mega",   "Showdown",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1999, brisant,             0, showdownec1, showdownec1, datenbank_state, empty_init, ROT0, "Mega",   "Brisant",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(2004, asiasun,             0, funland, showdownec1, datenbank_state, empty_init, ROT0, "Stella",   "Asian Sun",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(2004, asiasun,             0, funland, asiasun, datenbank_state, empty_init, ROT0, "Stella",   "Asian Sun",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(2006, siriusje,             0, showdownec1, showdownec1, datenbank_state, empty_init, ROT0, "Mega",   "Sirius Jackpot Nug",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
