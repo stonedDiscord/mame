@@ -107,6 +107,7 @@ Patent: DE10142537A1
 #include "machine/68340.h"
 #include "machine/nvram.h"
 #include "machine/rtc4543.h"
+#include "machine/zulassungskarte2.h"
 #include "sound/ay8910.h"
 #include "sound/dac.h"
 #include "video/hd63484.h"
@@ -216,6 +217,7 @@ public:
 		m_duart(*this, "duart"),
 		m_nvram(*this, "nvram"),
 		m_rtc(*this, "rtc"),
+		m_zlk(*this, "zlk"),
 		m_dac(*this, "dac"),
 		m_digits(*this, "digit%u", 0U),
 		m_lamps(*this, "lamp%u%u", 0U, 0U),
@@ -235,6 +237,7 @@ private:
 	required_device<mc68681_device> m_duart;
 	required_device<nvram_device> m_nvram;
 	required_device<rtc4543_device> m_rtc;
+	required_device<zulassungskarte2_device> m_zlk;
 	required_device<ad7224_device> m_dac;
 	output_finder<8> m_digits;
 	output_finder<16,12> m_lamps;
@@ -242,6 +245,7 @@ private:
 	required_ioport m_in0;
 
 	uint16_t m_gpt_port = 0;
+	uint8_t m_zlk_data = 1;
 	uint16_t gpt_port_r();
 	void gpt_port_w(offs_t offset, uint16_t data, uint16_t mem_mask = ~0);
 
@@ -412,6 +416,8 @@ void datenbank_state::duart_output_w(uint8_t data)
 {
 	m_leds[0] = !BIT(data, PORT_O_LED0);
 	m_leds[1] = !BIT(data, PORT_O_SDA);
+	// ZLK host TX/clock line is DUART output bit 3.
+	m_zlk->host_w(BIT(data, 3));
 }
 
 void datenbank_state::ay8910_portb_w(uint8_t data)
@@ -484,6 +490,19 @@ void datenbank_state::fc7_map(address_map &map)
 void datenbank_state::machine_start()
 {
 	save_item(NAME(m_gpt_port));
+	save_item(NAME(m_zlk_data));
+
+	if (!strcmp(machine().system().name, "asiasun"))
+	{
+		// Temporary service initialization bypass for testing.  NVRAM is loaded
+		// after machine_start, and the firmware also clears these flags on boot.
+		address_space &space = m_maincpu->space(AS_PROGRAM);
+		space.install_read_handler(0x0d516c, 0x0d516d, read16smo_delegate(*this, []() { return uint16_t(0x5aa5); }, "test_init_marker_r"));
+		space.install_read_handler(0x0d578c, 0x0d578d, read16smo_delegate(*this, []() { return uint16_t(0x5aa5); }, "test_init_marker_r"));
+		// Temporary approval-card handshake bypass.  The real card shifts its
+		// response through DUART IP3 and the task records success in dc424.
+		space.install_read_handler(0x0dc424, 0x0dc424, read8smo_delegate(*this, []() { return uint8_t(3); }, "test_card_status_r"));
+	}
 }
 
 void datenbank_state::machine_reset()
@@ -530,6 +549,10 @@ void datenbank_state::showdownec1(machine_config &config)
 	MC68681(config, m_duart, 3686400);
 	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_2); // ?
 	m_duart->outport_cb().set(FUNC(datenbank_state::duart_output_w));
+
+	ZULASSUNGSKARTE2(config, m_zlk, 16_MHz_XTAL);
+	m_zlk->data_cb().set([this](int state) { m_zlk_data = state; });
+	m_duart->inport_cb().set([this]() { return m_zlk_data ? 0x08 : 0x00; });
 
 	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
 

@@ -1,0 +1,43 @@
+// license:BSD-3-Clause
+#include "emu.h"
+#include "zulassungskarte2.h"
+
+DEFINE_DEVICE_TYPE(ZULASSUNGSKARTE2, zulassungskarte2_device, "zulassungskarte2", "ZLK approval card")
+
+ROM_START(zulassungskarte2)
+	ROM_REGION(0x1000, "mcu", 0)
+	ROM_LOAD("zlk_firmware_v2.bin", 0x0000, 0x1000, CRC(d32d399d) SHA1(de06d5d6ee31599fd6179c9ac0497e5ca7c209f5))
+ROM_END
+
+const tiny_rom_entry *zulassungskarte2_device::device_rom_region() const
+{
+	return ROM_NAME(zulassungskarte2);
+}
+
+zulassungskarte2_device::zulassungskarte2_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock)
+	: device_t(mconfig, ZULASSUNGSKARTE2, tag, owner, clock)
+	, m_data_cb(*this)
+	, m_host(0)
+	, m_data(1)
+{
+}
+
+void zulassungskarte2_device::device_start()
+{
+	save_item(NAME(m_host));
+	save_item(NAME(m_data));
+}
+
+void zulassungskarte2_device::device_reset()
+{
+	m_host = 0;
+	m_data = 1; // pull-up when no card transfer is active
+}
+
+void zulassungskarte2_device::host_w(int state)
+{
+	m_host = state;
+	// The MCU firmware is clocked by this line.  Keep the bus idle-high until
+	// the firmware-backed implementation is connected.
+	m_data_cb(m_data);
+}

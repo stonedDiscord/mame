@@ -10,6 +10,8 @@
 ----------------------------------------------------------------------------
 
 files {
+	MAME_DIR .. "src/devices/machine/zulassungskarte2.cpp",
+	MAME_DIR .. "src/devices/machine/zulassungskarte2.h",
 	MAME_DIR .. "src/devices/machine/bcreader.cpp",
 	MAME_DIR .. "src/devices/machine/bcreader.h",
 	MAME_DIR .. "src/devices/machine/buffer.cpp",
