@@ -559,7 +559,7 @@ void datenbank_state::showdownec1(machine_config &config)
 	AD7224(config, m_dac, 0);
 
 	SPEAKER(config, "mono").front_center();
-	ay8910_device &aysnd(AY8910(config, "aysnd", 1000000));
+	ay8910_device &aysnd(YM2149(config, "aysnd", 1000000));
 	aysnd.add_route(ALL_OUTPUTS, "mono", 0.85);
 	aysnd.port_a_read_callback().set_ioport("IN0");
 	aysnd.port_b_write_callback().set(FUNC(datenbank_state::ay8910_portb_w));
