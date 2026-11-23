@@ -5,6 +5,7 @@
 #pragma once
 
 #include "emu.h"
+#include "cpu/avr8/avr8.h"
 
 // ZLK approval card interface.  The card is an ATmega48 with a simple
 // synchronous, one-wire host interface; the MCU implementation is added
@@ -19,11 +20,13 @@ public:
 	auto data_cb() { return m_data_cb.bind(); }
 
 protected:
+	virtual void device_add_mconfig(machine_config &config) override ATTR_COLD;
 	virtual void device_start() override ATTR_COLD;
 	virtual void device_reset() override ATTR_COLD;
 	virtual const tiny_rom_entry *device_rom_region() const override ATTR_COLD;
 
 private:
+	required_device<atmega88_device> m_mcu;
 	devcb_write_line m_data_cb;
 	int m_host;
 	int m_data;

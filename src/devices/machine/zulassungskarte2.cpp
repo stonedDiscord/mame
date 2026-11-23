@@ -16,10 +16,21 @@ const tiny_rom_entry *zulassungskarte2_device::device_rom_region() const
 
 zulassungskarte2_device::zulassungskarte2_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock)
 	: device_t(mconfig, ZULASSUNGSKARTE2, tag, owner, clock)
+	, m_mcu(*this, "mcu")
 	, m_data_cb(*this)
 	, m_host(0)
 	, m_data(1)
 {
+}
+
+void zulassungskarte2_device::device_add_mconfig(machine_config &config)
+{
+	ATMEGA88(config, m_mcu, clock() ? clock() : 8'000'000U); // ATMEGA48
+	m_mcu->gpio_in<atmega88_device::GPIOB>().set([this]() { return uint8_t(m_host ? 0x01 : 0x00); });
+	m_mcu->gpio_out<atmega88_device::GPIOB>().set([this](uint8_t data) {
+		m_data = BIT(data, 0);
+		m_data_cb(m_data);
+	});
 }
 
 void zulassungskarte2_device::device_start()
