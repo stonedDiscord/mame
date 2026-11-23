@@ -630,7 +630,8 @@ INPUT_PORTS_END
 
 void datenbank_state::ramdac_map(address_map &map)
 {
-	map(0x000, 0x3ff).rw("ramdac", FUNC(ramdac_device::ramdac_pal_r), FUNC(ramdac_device::ramdac_rgb666_w));
+	// The firmware expands four-bit components to eight bits (00, 11, ... ff).
+	map(0x000, 0x3ff).rw("ramdac", FUNC(ramdac_device::ramdac_pal_r), FUNC(ramdac_device::ramdac_rgb888_w));
 }
 
 void datenbank_state::fstation_hd63484_map(address_map &map)
