@@ -5,8 +5,13 @@
 DEFINE_DEVICE_TYPE(ZULASSUNGSKARTE2, zulassungskarte2_device, "zulassungskarte2", "ZLK approval card")
 
 ROM_START(zulassungskarte2)
-	ROM_REGION(0x1000, "mcu", 0)
+	// The AVR core's program address space is named "program"; this becomes
+	// zlk:mcu:program when the CPU is nested in the card device.
+	ROM_REGION(0x2000, "program", ROMREGION_ERASEFF)
 	ROM_LOAD("zlk_firmware_v2.bin", 0x0000, 0x1000, CRC(d32d399d) SHA1(de06d5d6ee31599fd6179c9ac0497e5ca7c209f5))
+	// Required by the AVR core's EEPROM pointer finder.  A real ZLK is
+	// provisioned with a machine serial number; start blank until supplied.
+	ROM_REGION(0x100, "eeprom", ROMREGION_ERASEFF)
 ROM_END
 
 const tiny_rom_entry *zulassungskarte2_device::device_rom_region() const
@@ -26,6 +31,7 @@ zulassungskarte2_device::zulassungskarte2_device(const machine_config &mconfig, 
 void zulassungskarte2_device::device_add_mconfig(machine_config &config)
 {
 	ATMEGA88(config, m_mcu, clock() ? clock() : 8'000'000U); // ATMEGA48
+	m_mcu->set_eeprom_tag("eeprom");
 	m_mcu->gpio_in<atmega88_device::GPIOB>().set([this]() { return uint8_t(m_host ? 0x01 : 0x00); });
 	m_mcu->gpio_out<atmega88_device::GPIOB>().set([this](uint8_t data) {
 		m_data = BIT(data, 0);
