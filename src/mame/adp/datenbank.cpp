@@ -276,6 +276,12 @@ private:
 	void mux2_w(uint8_t data);
 	void st_w(uint16_t data);
 	void duart_output_w(uint8_t data);
+	void sound_output_w(uint8_t data);
+
+	// External sound board MCU HLE (AT89C2051 program not dumped).
+	bool m_sound_clock = true, m_sound_data = true, m_sound_line = true;
+	uint8_t m_sound_mode = 0, m_sound_bits = 0, m_sound_byte = 0;
+	uint8_t m_sound_reply = 0, m_sound_ident = 0;
 	void ay8910_portb_w(uint8_t data);
 	void lamp_w(bool second, uint8_t row, uint16_t data);
 
@@ -420,6 +426,68 @@ void datenbank_state::duart_output_w(uint8_t data)
 	m_zlk->host_w(BIT(data, 3));
 }
 
+void datenbank_state::sound_output_w(uint8_t data)
+{
+	// The callback supplies physical pin levels, inverted relative to OPR.
+	bool const clock = !BIT(data, 0);
+	bool const input = !BIT(data, 2);
+	bool const rising = !m_sound_clock && clock;
+	bool const falling = m_sound_clock && !clock;
+
+	if (m_sound_clock && clock && input != m_sound_data)
+	{
+		m_sound_mode = input ? 0 : 1;
+		m_sound_bits = 0;
+		m_sound_byte = 0;
+	}
+	else if (m_sound_mode == 1 && rising)
+	{
+		if (m_sound_bits < 8)
+		{
+			m_sound_byte |= uint8_t(input) << m_sound_bits;
+			if (++m_sound_bits == 8)
+			{
+				if (m_sound_byte == 0xff)
+				{
+					m_sound_reply = 0xfe;
+					m_sound_ident = 0;
+				}
+				else if (m_sound_byte == 0xfb)
+				{
+					// Asian Sun expects 18400e3a, least significant byte first.
+					m_sound_reply = uint8_t(0x18400e3aU >> (8 * m_sound_ident));
+					m_sound_ident = (m_sound_ident + 1) & 3;
+				}
+			}
+		}
+		else if (++m_sound_bits >= 10)
+			m_sound_mode = 0;
+	}
+	else if (!m_sound_mode && falling && input)
+	{
+		m_sound_mode = 2;
+		m_sound_bits = 1;
+		m_sound_byte = m_sound_reply;
+		m_sound_reply = 0; // no active channels; sample playback is not emulated yet
+	}
+	else if (m_sound_mode == 2)
+	{
+		if (falling)
+		{
+			++m_sound_bits;
+			if (m_sound_bits >= 2 && m_sound_bits < 10)
+				m_sound_line = BIT(m_sound_byte, m_sound_bits - 2);
+		}
+		else if (rising && m_sound_bits >= 10)
+		{
+			m_sound_mode = 0;
+			m_sound_line = true;
+		}
+	}
+	m_sound_clock = clock;
+	m_sound_data = input;
+}
+
 void datenbank_state::ay8910_portb_w(uint8_t data)
 {
 }
@@ -455,7 +523,8 @@ void datenbank_state::funland_mem(address_map &map)
 	map(0x80008b, 0x80008b).w("ramdac", FUNC(ramdac_device::pal_w));
 	map(0x80008c, 0x80008d).rw("ramdac", FUNC(ramdac_device::mask_r), FUNC(ramdac_device::mask_w));
 	map(0x8000c1, 0x8000c1).w(FUNC(datenbank_state::mux2_w)); // Y3 SP/ME II out
-	map(0x800100, 0x800101).rw(FUNC(datenbank_state::mux_r), FUNC(datenbank_state::mux_w)); // Y4 SP/ME I out / Inputs
+	map(0x800100, 0x800100).lr8(NAME([this]() { return uint8_t(m_sound_line); })); // sound board serial data
+	map(0x800101, 0x800101).rw(FUNC(datenbank_state::mux_r), FUNC(datenbank_state::mux_w)); // Y4 SP/ME I out / Inputs
 	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
 	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
 	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
@@ -491,6 +560,14 @@ void datenbank_state::machine_start()
 {
 	save_item(NAME(m_gpt_port));
 	save_item(NAME(m_zlk_data));
+	save_item(NAME(m_sound_clock));
+	save_item(NAME(m_sound_data));
+	save_item(NAME(m_sound_line));
+	save_item(NAME(m_sound_mode));
+	save_item(NAME(m_sound_bits));
+	save_item(NAME(m_sound_byte));
+	save_item(NAME(m_sound_reply));
+	save_item(NAME(m_sound_ident));
 
 	if (!strcmp(machine().system().name, "asiasun"))
 	{
@@ -508,6 +585,14 @@ void datenbank_state::machine_start()
 void datenbank_state::machine_reset()
 {
 	m_gpt_port = 0;
+	m_sound_clock = true;
+	m_sound_data = true;
+	m_sound_line = true;
+	m_sound_mode = 0;
+	m_sound_bits = 0;
+	m_sound_byte = 0;
+	m_sound_reply = 0;
+	m_sound_ident = 0;
 	// The application distinguishes a cold start by the initial stack pointer.
 	// Patch the writable vector because the CPU fetches it after machine_reset.
 	m_maincpu->space(AS_PROGRAM).write_dword(0x000000, 0x000ffffe);
@@ -540,7 +625,8 @@ void datenbank_state::fstation_hd63484_map(address_map &map)
 
 void datenbank_state::showdownec1(machine_config &config)
 {
-	M68000(config, m_maincpu, 16000000); //MC68331
+	// MC68331 (CPU32); use a 68020 core until its on-chip peripherals are available.
+	M68020(config, m_maincpu, 16000000);
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::mem_map);
 	m_maincpu->set_addrmap(m68000_device::AS_CPU_SPACE, &datenbank_state::fc7_map);
 
@@ -570,6 +656,7 @@ void datenbank_state::funland(machine_config &config)
 	showdownec1(config);
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);
+	m_duart->outport_cb().append(FUNC(datenbank_state::sound_output_w));
 
 	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_refresh_hz(60);
