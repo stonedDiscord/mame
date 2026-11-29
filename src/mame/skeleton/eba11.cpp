@@ -27,6 +27,7 @@
     - Implement remaining MCU peripherals.
     - Emulate note sensors, transport motors and serial I/O2 peripherals.
     - Confirm switch 2/3 functions for this firmware revision.
+    - Determine selection of the two currency-data banks in v3.02.
 */
 
 #include "emu.h"
@@ -131,7 +132,21 @@ void eba11_state::eba11(machine_config &config)
 
 ROM_START( eba11 )
 	ROM_REGION( 0x20000, "maincpu", 0 )
-	ROM_LOAD( "eba-10_11_eur-sd2_id-003e_v3,10-07.rom", 0x00000, 0x20000, CRC(b4bc75e4) SHA1(f36f3992a7fb0e2a9929359391725a0bf57ca921) )
+	ROM_DEFAULT_BIOS("v310e5")
+	ROM_SYSTEM_BIOS( 0, "v310e5", "EUR2 ID003E v3.10-07 (Neue 5er)" )
+	ROMX_LOAD( "eba-10_11_eur-sd2_id-003e_v3,10-07.rom", 0x00000, 0x20000, CRC(b4bc75e4) SHA1(f36f3992a7fb0e2a9929359391725a0bf57ca921), ROM_BIOS(0) )
+
+	// Archive name: M27C1001 EBA-10-11(EUR2) SD2 V3.10-07.  Different currency data from "Neue 5er".
+	ROM_SYSTEM_BIOS( 1, "v310e", "EUR2 ID003E v3.10-07" )
+	ROMX_LOAD( "eba-10_11_eur2-sd2_id003e_v3.10-07.bin", 0x00000, 0x20000, CRC(3029c3fc) SHA1(8075acb08e4e383e1cc2498e6e207f6384ddcf6b), ROM_BIOS(1) )
+
+	// Archive name: M27C1001 EBA-11(EUR2)-SD2-V3.02.  Both halves contain code, with different currency data.
+	ROM_SYSTEM_BIOS( 2, "v302e", "DEU/EUR2 ID003E v3.02" )
+	ROMX_LOAD( "eba-11_deu-eur2-sd2_id003e_v3.02.bin", 0x00000, 0x20000, CRC(ac80bd43) SHA1(1dc25f43b07f80ee2160b2e706cc842f42a84f7f), ROM_BIOS(2) )
+
+	// Archive name: M27C1001 EBA-11 Bergmann Euro.bin.
+	ROM_SYSTEM_BIOS( 3, "v310a2", "EUR2 ID-0A2 v3.10 (Bergmann)" )
+	ROMX_LOAD( "eba-11_eur2-sd2_id-0a2_v3.10.bin", 0x00000, 0x20000, CRC(d37cf45e) SHA1(44b0691713282eb6b2c9920cb554e4e9b93cf990), ROM_BIOS(3) )
 ROM_END
 
 } // anonymous namespace
