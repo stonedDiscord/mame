@@ -3,8 +3,13 @@
 /*
     Japan Cash Machine Co.,Ltd.EBA-11 banknote validator
 
+    PCB: 992-06-01A
+    CPU: Mitsubishi MELPS 740 family, JCM logo only; no original part marking.
+    Crystal: 4.9152 MHz
+    Program flash: Winbond W29C010-70
+
     TODO:
-    - Identify the exact Mitsubishi MELPS 740 MCU (markings gone).
+    - Identify the exact Mitsubishi MELPS 740 MCU (M37450 is a placeholder).
     - Identify the remaining RAM and external I/O decoding.
     - Emulate note sensors, transport motors, switches and ID003 serial I/O.
 */
