@@ -29,7 +29,7 @@
 		<element ref="background"><bounds x="0" y="0" width="120" height="34" /></element>
 		<element ref="title"><bounds x="6" y="4" width="48" height="5" /></element>
 		<element ref="subtitle"><bounds x="6" y="10" width="42" height="2.1" /></element>
-		<element ref="red" name="diagnostic_led"><bounds x="99" y="5" width="4" height="4" /></element>
+		<element ref="red" name="acceptor:eba11:diagnostic_led"><bounds x="99" y="5" width="4" height="4" /></element>
 		<element ref="diag"><bounds x="89" y="10" width="24" height="2" /></element>
 		<element ref="line"><bounds x="6" y="15" width="108" height="0.2" /></element>
 		<element ref="interface"><bounds x="6" y="18" width="47" height="2.3" /></element>
@@ -37,7 +37,7 @@
 			<param name="i" start="0" increment="1" />
 			<param name="lamp_x" start="11.1" increment="13.2" />
 			<param name="label_x" start="7" increment="13.2" />
-			<element ref="green" name="interface_led~i~"><bounds x="~lamp_x~" y="23" width="3.4" height="3.4" /></element>
+			<element ref="green" name="acceptor:eba11:interface_led~i~"><bounds x="~lamp_x~" y="23" width="3.4" height="3.4" /></element>
 			<element ref="ledlabel~i~"><bounds x="~label_x~" y="28" width="12" height="1.9" /></element>
 		</repeat>
 	</view>
