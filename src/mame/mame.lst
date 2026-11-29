@@ -44226,6 +44226,9 @@ mks4001
 @source:skeleton/eba11.cpp
 eba11
 
+@source:skeleton/eba21.cpp
+eba21
+
 @source:skeleton/eks515.cpp
 eks515
 
