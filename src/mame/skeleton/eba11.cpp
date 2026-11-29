@@ -27,7 +27,7 @@
     - Implement remaining MCU peripherals.
     - Emulate note sensors, transport motors and serial I/O2 peripherals.
     - Confirm switch 2/3 functions for this firmware revision.
-    - Determine selection of the two currency-data banks in v3.02.
+    - Determine selection of the likely Deutsche Mark/euro currency-data banks in v3.02.
 */
 
 #include "emu.h"
@@ -35,6 +35,8 @@
 #include "bus/rs232/rs232.h"
 #include "cpu/m6502/m3886.h"
 #include "machine/74165.h"
+
+#include "eba11.lh"
 
 namespace {
 
@@ -44,8 +46,10 @@ public:
 	eba11_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
-		m_dips(*this, "dips"),
-		m_dsw(*this, "DSW")
+		m_dip_shift(*this, "dips"),
+		m_dsw(*this, "DSW"),
+		m_interface_leds(*this, "interface_led%u", 0U),
+		m_diagnostic_led(*this, "diagnostic_led")
 	{
 	}
 
@@ -56,12 +60,15 @@ protected:
 
 private:
 	required_device<m38867_device> m_maincpu;
-	required_device<ttl165_device> m_dips;
+	required_device<ttl165_device> m_dip_shift;
 	required_ioport m_dsw;
+	output_finder<8> m_interface_leds;
+	output_finder<> m_diagnostic_led;
 	bool m_dip_serial = false;
 
 	void program_map(address_map &map) ATTR_COLD;
 	void p5_w(u8 data);
+	void interface_w(u8 data);
 };
 
 void eba11_state::machine_start()
@@ -69,16 +76,24 @@ void eba11_state::machine_start()
 	save_item(NAME(m_dip_serial));
 }
 
+void eba11_state::interface_w(u8 data)
+{
+	// Active-low interface latch: VEND1-4, BSY, STKF, ABN, VALID.
+	for (unsigned i = 0; i < 8; i++)
+		m_interface_leds[i] = BIT(~data, i);
+}
+
 void eba11_state::p5_w(u8 data)
 {
-	m_dips->shift_load_w(BIT(data, 1));
-	m_dips->clock_w(BIT(data, 2));
+	m_dip_shift->shift_load_w(BIT(data, 1));
+	m_dip_shift->clock_w(BIT(data, 2));
 }
 
 void eba11_state::program_map(address_map &map)
 {
 	map(0x0440, 0x1fff).ram();
 	map(0x2000, 0xffff).rom().region("maincpu", 0x2000);
+	map(0x2000, 0x2000).w(FUNC(eba11_state::interface_w));
 }
 
 static INPUT_PORTS_START( eba11 )
@@ -119,15 +134,18 @@ void eba11_state::eba11(machine_config &config)
 	m_maincpu->set_addrmap(AS_PROGRAM, &eba11_state::program_map);
 	m_maincpu->read_port<5>().set([this] () -> u8 { return 0xfe | m_dip_serial; });
 	m_maincpu->write_port<5>().set(FUNC(eba11_state::p5_w));
+	m_maincpu->write_port<8>().set([this] (u8 data) { m_diagnostic_led = BIT(~data, 4); });
 
-	TTL165(config, m_dips);
-	m_dips->data_callback().set([this] () { return bitswap<8>(m_dsw->read(), 0, 1, 2, 3, 4, 5, 6, 7); });
-	m_dips->qh_callback().set([this] (int state) { m_dip_serial = state; });
+	TTL165(config, m_dip_shift);
+	m_dip_shift->data_callback().set([this] () { return bitswap<8>(m_dsw->read(), 0, 1, 2, 3, 4, 5, 6, 7); });
+	m_dip_shift->qh_callback().set([this] (int state) { m_dip_serial = state; });
 
 	rs232_port_device &serial(RS232_PORT(config, "serial", default_rs232_devices, nullptr));
 	serial.set_option_device_input_defaults("null_modem", DEVICE_INPUT_DEFAULTS_NAME(serial));
 	serial.rxd_handler().set(m_maincpu, FUNC(m38867_device::rxd_w));
 	m_maincpu->txd_cb().set(serial, FUNC(rs232_port_device::write_txd));
+
+	config.set_default_layout(layout_eba11);
 }
 
 ROM_START( eba11 )
