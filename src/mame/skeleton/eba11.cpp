@@ -16,17 +16,24 @@
     - RAM tests at 0x2411 cover 0x0040-0x00ff and 0x0100-0x01bf.
       Indirect tests at 0x248f cover 0x0440-0x1fff.  The T15M64A's
       full decoding is unconfirmed; the MCU has 1 KiB at 0x0040-0x043f.
+    - The DIP scan at 0x5760 uses P51 for parallel load, P52 for clock
+      and P50 for serial data.  Switch 1 is shifted out first, active low.
+
+    Reference: EBA Anleitung_revB, EBA-10 operation manual, chapter 2,
+    page 13 (ID-003 DIP settings); chapter 7 (performance tests).
 
     TODO:
     - Confirm the MCU marking and external RAM decoding.
     - Implement remaining MCU peripherals.
-    - Emulate note sensors, transport motors, switches and serial I/O2 peripherals.
+    - Emulate note sensors, transport motors and serial I/O2 peripherals.
+    - Confirm switch 2/3 functions for this firmware revision.
 */
 
 #include "emu.h"
 
 #include "bus/rs232/rs232.h"
 #include "cpu/m6502/m3886.h"
+#include "machine/74165.h"
 
 namespace {
 
@@ -35,17 +42,37 @@ class eba11_state : public driver_device
 public:
 	eba11_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
-		m_maincpu(*this, "maincpu")
+		m_maincpu(*this, "maincpu"),
+		m_dips(*this, "dips"),
+		m_dsw(*this, "DSW")
 	{
 	}
 
 	void eba11(machine_config &config) ATTR_COLD;
 
+protected:
+	virtual void machine_start() override ATTR_COLD;
+
 private:
 	required_device<m38867_device> m_maincpu;
+	required_device<ttl165_device> m_dips;
+	required_ioport m_dsw;
+	bool m_dip_serial = false;
 
 	void program_map(address_map &map) ATTR_COLD;
+	void p5_w(u8 data);
 };
+
+void eba11_state::machine_start()
+{
+	save_item(NAME(m_dip_serial));
+}
+
+void eba11_state::p5_w(u8 data)
+{
+	m_dips->shift_load_w(BIT(data, 1));
+	m_dips->clock_w(BIT(data, 2));
+}
 
 void eba11_state::program_map(address_map &map)
 {
@@ -54,6 +81,27 @@ void eba11_state::program_map(address_map &map)
 }
 
 static INPUT_PORTS_START( eba11 )
+	PORT_START("DSW")
+	PORT_DIPNAME(0x01, 0x01, "Test Mode") PORT_DIPLOCATION("SW1:1")
+	PORT_DIPSETTING(0x01, DEF_STR(Off))
+	PORT_DIPSETTING(0x00, DEF_STR(On))
+	PORT_DIPUNKNOWN_DIPLOC(0x02, 0x02, "SW1:2")
+	PORT_DIPUNKNOWN_DIPLOC(0x04, 0x04, "SW1:3")
+	PORT_DIPNAME(0x08, 0x08, "Inhibit Denomination 1") PORT_DIPLOCATION("SW1:4")
+	PORT_DIPSETTING(0x08, DEF_STR(Off))
+	PORT_DIPSETTING(0x00, DEF_STR(On))
+	PORT_DIPNAME(0x10, 0x10, "Inhibit Denomination 2") PORT_DIPLOCATION("SW1:5")
+	PORT_DIPSETTING(0x10, DEF_STR(Off))
+	PORT_DIPSETTING(0x00, DEF_STR(On))
+	PORT_DIPNAME(0x20, 0x20, "Inhibit Denomination 3") PORT_DIPLOCATION("SW1:6")
+	PORT_DIPSETTING(0x20, DEF_STR(Off))
+	PORT_DIPSETTING(0x00, DEF_STR(On))
+	PORT_DIPNAME(0x40, 0x40, "Inhibit Denomination 4") PORT_DIPLOCATION("SW1:7")
+	PORT_DIPSETTING(0x40, DEF_STR(Off))
+	PORT_DIPSETTING(0x00, DEF_STR(On))
+	PORT_DIPNAME(0x80, 0x80, "Inhibit Denomination 5") PORT_DIPLOCATION("SW1:8")
+	PORT_DIPSETTING(0x80, DEF_STR(Off))
+	PORT_DIPSETTING(0x00, DEF_STR(On))
 INPUT_PORTS_END
 
 static DEVICE_INPUT_DEFAULTS_START( serial )
@@ -68,6 +116,12 @@ void eba11_state::eba11(machine_config &config)
 {
 	M38867(config, m_maincpu, 4.9152_MHz_XTAL); // probable M38867E8AFS
 	m_maincpu->set_addrmap(AS_PROGRAM, &eba11_state::program_map);
+	m_maincpu->read_port<5>().set([this] () -> u8 { return 0xfe | m_dip_serial; });
+	m_maincpu->write_port<5>().set(FUNC(eba11_state::p5_w));
+
+	TTL165(config, m_dips);
+	m_dips->data_callback().set([this] () { return bitswap<8>(m_dsw->read(), 0, 1, 2, 3, 4, 5, 6, 7); });
+	m_dips->qh_callback().set([this] (int state) { m_dip_serial = state; });
 
 	rs232_port_device &serial(RS232_PORT(config, "serial", default_rs232_devices, nullptr));
 	serial.set_option_device_input_defaults("null_modem", DEVICE_INPUT_DEFAULTS_NAME(serial));
