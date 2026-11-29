@@ -1,7 +1,7 @@
 // license:BSD-3-Clause
 // copyright-holders:stonedDiscord
 /*
-    Japan Cash Machine Co.,Ltd. EBA-21 banknote validator
+    Japan Cash Machine Co.,Ltd. EBA-21 bill acceptor
 
     TODO:
     - needs an M32C execution core

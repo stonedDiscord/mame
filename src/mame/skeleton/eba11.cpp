@@ -1,7 +1,7 @@
 // license:BSD-3-Clause
 // copyright-holders:stonedDiscord
 /*
-    Japan Cash Machine Co.,Ltd. EBA-11 banknote validator
+    Japan Cash Machine Co.,Ltd. EBA-11 bill acceptor
 
     PCB: 992-06-01A
     CPU: Mitsubishi M38867E8AFS (probable, JCM marking).
