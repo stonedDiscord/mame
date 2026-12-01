@@ -35,11 +35,16 @@ private:
 	required_device<m38867_device> m_maincpu;
 	required_device<ttl165_device> m_dip_shift;
 	required_ioport m_dsw;
+	required_ioport m_sensors;
 	output_finder<8> m_interface_leds;
 	output_finder<> m_diagnostic_led;
+	output_finder<3> m_motors;
 	devcb_write_line m_txd_cb;
 	devcb_write8 m_interface_cb;
 	bool m_dip_serial;
+
+	void motor_w(u8 data);
+	u8 sensor_r();
 
 	void program_map(address_map &map) ATTR_COLD;
 	void p5_w(u8 data);

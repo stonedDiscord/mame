@@ -45,8 +45,10 @@ jcm_eba11_device::jcm_eba11_device(const machine_config &mconfig, device_type ty
 	m_maincpu(*this, "maincpu"),
 	m_dip_shift(*this, "dips"),
 	m_dsw(*this, "DSW"),
+	m_sensors(*this, "SENSORS"),
 	m_interface_leds(*this, "interface_led%u", 0U),
 	m_diagnostic_led(*this, "diagnostic_led"),
+	m_motors(*this, "motor%u", 0U),
 	m_txd_cb(*this),
 	m_interface_cb(*this),
 	m_dip_serial(false)
@@ -60,7 +62,22 @@ void jcm_eba11_device::rxd_w(int state)
 
 void jcm_eba11_device::device_start()
 {
+	m_motors.resolve();
+	m_interface_leds.resolve();
+	m_diagnostic_led.resolve();
 	save_item(NAME(m_dip_serial));
+}
+
+void jcm_eba11_device::motor_w(u8 data)
+{
+	// The feed, stack-feed and push-plate motor drivers are active high.
+	for (unsigned i = 0; i < 3; i++)
+		m_motors[i] = BIT(data, i);
+}
+
+u8 jcm_eba11_device::sensor_r()
+{
+	return m_sensors->read();
 }
 
 void jcm_eba11_device::interface_w(u8 data)
@@ -106,6 +123,14 @@ static INPUT_PORTS_START( jcm_eba11 )
 	PORT_DIPNAME(0x80, 0x80, "Inhibit Denomination 5") PORT_DIPLOCATION("SW1:8")
 	PORT_DIPSETTING(0x80, DEF_STR(Off))
 	PORT_DIPSETTING(0x00, DEF_STR(On))
+	PORT_START("SENSORS")
+	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_TOGGLE) PORT_NAME("Identification sensor")
+	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_TOGGLE) PORT_NAME("Feed encoder sensor")
+	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_TOGGLE) PORT_NAME("Stack feed sensor 1")
+	PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_TOGGLE) PORT_NAME("Stack feed sensor 2")
+	PORT_BIT(0x10, IP_ACTIVE_HIGH, IPT_TOGGLE) PORT_NAME("Stack home sensor")
+	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_TOGGLE) PORT_NAME("PB home sensor")
+	PORT_BIT(0xc0, IP_ACTIVE_HIGH, IPT_UNUSED)
 INPUT_PORTS_END
 
 void jcm_eba11_device::device_add_mconfig(machine_config &config)
@@ -114,6 +139,8 @@ void jcm_eba11_device::device_add_mconfig(machine_config &config)
 	m_maincpu->txd_cb().set([this] (int state) { m_txd_cb(state); });
 	m_maincpu->set_addrmap(AS_PROGRAM, &jcm_eba11_device::program_map);
 	m_maincpu->read_port<5>().set([this] () -> u8 { return 0xfe | m_dip_serial; });
+	m_maincpu->read_port<1>().set(FUNC(jcm_eba11_device::sensor_r));
+	m_maincpu->write_port<0>().set(FUNC(jcm_eba11_device::motor_w));
 	m_maincpu->write_port<5>().set(FUNC(jcm_eba11_device::p5_w));
 	m_maincpu->write_port<8>().set([this] (u8 data) { m_diagnostic_led = BIT(~data, 4); });
 

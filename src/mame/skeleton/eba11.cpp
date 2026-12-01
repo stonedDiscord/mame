@@ -2,7 +2,6 @@
 // copyright-holders:stonedDiscord
 /*
     Standalone JCM EBA-11 test configuration.
-    Select firmware with -acceptor eba11,bios=v302e (or v310e5, v310e, v310a2).
 */
 
 #include "emu.h"
