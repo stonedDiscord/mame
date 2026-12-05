@@ -132,12 +132,17 @@
 ***************************************************************************/
 
 #include "emu.h"
+
+#include "bus/rs232/rs232.h"
 #include "cpu/m68000/m68000.h"
 #include "machine/68230pit.h"
 #include "machine/mc68681.h"
 #include "machine/msm6242.h"
 #include "machine/nvram.h"
+#include "machine/watchdog.h"
 #include "sound/saa1099.h"
+#include "emupal.h"
+#include "screen.h"
 #include "speaker.h"
 
 
@@ -150,10 +155,18 @@ public:
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
 		m_duart(*this, "duart"),
-		m_pit(*this, "pit")
+	m_rs232(*this, "rs232"),
+		m_pit(*this, "pit"),
+	m_watchdog(*this, "watchdog"),
+	m_screen(*this, "screen"),
+	m_palette(*this, "palette"),
+	m_workram(*this, "nvram"),
+	m_sw1(*this, "SW1"),
+	m_sw2(*this, "SW2")
 	{ }
 
 	void manohman(machine_config &config);
+	void backgamn(machine_config &config);
 
 private:
 	virtual void machine_start() override ATTR_COLD;
@@ -162,12 +175,52 @@ private:
 
 	required_device<cpu_device> m_maincpu;
 	required_device<mc68681_device> m_duart;
+	required_device<rs232_port_device> m_rs232;
 	required_device<pit68230_device> m_pit;
+  required_device<watchdog_timer_device> m_watchdog;
+	optional_device<screen_device> m_screen;
+	optional_device<palette_device> m_palette;
+  required_shared_ptr<uint16_t> m_workram;
+  required_ioport m_sw1;
+  required_ioport m_sw2;
+
+  uint16_t m_data[8] = {0,0,0,0,0,0,0,0};
+  uint8_t m_latch = 0;
+  uint8_t m_zeilen = 0; // 0-7
+  uint16_t m_spalten = 0; // 12 bits, 0-2 are & with en
+  //uint8_t m_st = 0;
+  //uint8_t m_din = 0;
+
+  void serienplan_w(uint8_t data);
+  void lamps_w(uint16_t data);
+  void enable_w(uint8_t data);
+
+  uint8_t pit_pa_r();
+  void pit_pa_w(uint8_t data);
+  uint8_t pit_pb_r();
+  void pit_pb_w(uint8_t data);
+  uint8_t pit_pc_r();
+  void pit_pc_w(uint8_t data);
+
+  uint8_t duart_in_r();
+  void duart_out_w(uint8_t data);
+  uint32_t screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
 };
 
 
 void manohman_state::machine_start()
 {
+  save_item(NAME(m_data));
+  save_item(NAME(m_zeilen));
+  save_item(NAME(m_spalten));
+
+	if (m_palette)
+	{
+		m_palette->set_pen_color(0, rgb_t(0x20, 0x00, 0x00));
+		m_palette->set_pen_color(1, rgb_t(0xff, 0x00, 0x00));
+		m_palette->set_pen_color(2, rgb_t(0x00, 0x20, 0x00));
+		m_palette->set_pen_color(3, rgb_t(0x00, 0xff, 0x00));
+	}
 }
 
 
@@ -183,9 +236,10 @@ void manohman_state::mem_map(address_map &map)
 	map(0x300000, 0x300003).w("saa", FUNC(saa1099_device::write)).umask16(0x00ff).nopr();
 	map(0x400000, 0x40001f).rw("rtc", FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
 	map(0x500000, 0x503fff).ram().share("nvram"); //work RAM
-	map(0x600002, 0x600003).nopw(); // output through shift register?
+	map(0x600002, 0x600003).w(FUNC(manohman_state::serienplan_w)); // output through shift register?
 	map(0x600004, 0x600005).nopr();
-	map(0x600006, 0x600007).noprw(); //(r) is discarded (watchdog?)
+  map(0x600006, 0x600007).nopr();
+	map(0x600006, 0x600007).w(FUNC(manohman_state::enable_w));
 }
 
 void manohman_state::cpu_space_map(address_map &map)
@@ -193,6 +247,104 @@ void manohman_state::cpu_space_map(address_map &map)
 	map(0xfffff0, 0xffffff).m(m_maincpu, FUNC(m68000_base_device::autovectors_map));
 	map(0xfffff4, 0xfffff5).r(m_pit, FUNC(pit68230_device::irq_tiack));
 	map(0xfffff8, 0xfffff9).r(m_duart, FUNC(mc68681_device::get_irq_vector));
+}
+
+void manohman_state::serienplan_w(uint8_t data)
+{
+  m_data[0] = (m_data[0] << 1) | BIT(data,0);
+  m_data[1] = (m_data[1] << 1) | BIT(data,1);
+  m_data[2] = (m_data[2] << 1) | BIT(data,2);
+  m_data[3] = (m_data[3] << 1) | BIT(data,3);
+  m_data[4] = (m_data[4] << 1) | BIT(data,4);
+  m_data[5] = (m_data[5] << 1) | BIT(data,5);
+  m_data[6] = (m_data[6] << 1) | BIT(data,6);
+  m_data[7] = (m_data[7] << 1) | BIT(data,7);
+}
+
+void manohman_state::enable_w(uint8_t data)
+{
+  lamps_w(m_data[0]);
+}
+
+void manohman_state::lamps_w(uint16_t data)
+{
+  m_zeilen = data & 7;
+  m_spalten = (data >> 3) & 0xfff;
+}
+
+uint8_t manohman_state::pit_pa_r()
+{
+  //logerror("%06x: PIT PA read\n", m_maincpu->pc()); //buttons in?
+  // NC ?
+  return 0x00;
+}
+
+void manohman_state::pit_pa_w(uint8_t data)
+{
+  //logerror("%06x: PIT PA write %02x\n", m_maincpu->pc(), data); //lamps out?
+  // NC ?
+}
+
+uint8_t manohman_state::pit_pb_r()
+{
+  if ((m_latch >> 4) == 4)
+	return m_sw1->read();
+  else if ((m_latch >> 4) == 5)
+	return m_sw2->read();
+  return 0x00;
+}
+
+void manohman_state::pit_pb_w(uint8_t data)
+{
+  logerror("%06x: PIT PB write %02x\n", m_maincpu->pc(), data); //reserved
+}
+
+uint8_t manohman_state::pit_pc_r()
+{
+  logerror("%06x: PIT PC read\n", m_maincpu->pc()); //coins
+  return 0x00;
+}
+
+void manohman_state::pit_pc_w(uint8_t data)
+{
+  logerror("%06x: PIT PC write %02x\n", m_maincpu->pc(), data);
+  if (BIT(data,6))
+	m_watchdog->watchdog_reset();
+}
+
+uint8_t manohman_state::duart_in_r()
+{
+  //logerror("%06x: DUART read\n", m_maincpu->pc()); // service?
+  return 0x00;
+}
+
+void manohman_state::duart_out_w(uint8_t data)
+{
+  //logerror("%06x: DUART write %02x\n", m_maincpu->pc(), data); // service?
+}
+
+uint32_t manohman_state::screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
+{
+	constexpr unsigned display_width = 120;
+	constexpr unsigned display_height = 7;
+	constexpr offs_t base = 0x111a;
+
+	for (unsigned x = 0; x < display_width; x++)
+	{
+		const offs_t address = base + x;
+		const u16 word = m_workram[address >> 1];
+		const u8 column = BIT(address, 0) ? u8(word) : u8(word >> 8);
+
+		for (unsigned y = 0; y < display_height; y++)
+		{
+			if (x < (display_width / 2))
+				bitmap.pix(y, x) = BIT(column, y) ? 1 : 0;
+			else
+				bitmap.pix(y, x) = BIT(column, y) ? 3 : 2;
+		}
+	}
+
+	return 0;
 }
 
 /*
@@ -284,7 +436,7 @@ static INPUT_PORTS_START( backgamn )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( manohman )
-
+  PORT_INCLUDE(backgamn)
 INPUT_PORTS_END
 
 
@@ -302,15 +454,46 @@ void manohman_state::manohman(machine_config &config)
 	PIT68230(config, m_pit, XTAL(8'000'000)); // MC68230P8
 	m_pit->timer_irq_callback().set_inputline("maincpu", M68K_IRQ_2);
 
+  m_pit->pa_in_callback().set(FUNC(manohman_state::pit_pa_r)); // buttons
+  m_pit->pa_out_callback().set(FUNC(manohman_state::pit_pa_w)); // lamps
+
+  m_pit->pb_in_callback().set(FUNC(manohman_state::pit_pb_r)); // reserved
+  m_pit->pb_out_callback().set(FUNC(manohman_state::pit_pb_w)); // reserved
+
+  m_pit->pc_in_callback().set(FUNC(manohman_state::pit_pc_r)); // coins
+  m_pit->pc_out_callback().set(FUNC(manohman_state::pit_pc_w)); // coins
+
 	MC68681(config, m_duart, XTAL(3'686'400));
 	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_4);
+  m_duart->inport_cb().set(FUNC(manohman_state::duart_in_r)); // coins
+  m_duart->outport_cb().set(FUNC(manohman_state::duart_out_w)); // coins
+  m_duart->a_tx_cb().set(m_rs232, FUNC(rs232_port_device::write_txd));
+
+  RS232_PORT(config, m_rs232, default_rs232_devices, nullptr);
+  m_rs232->rxd_handler().set(m_duart, FUNC(mc68681_device::rx_a_w));
 
 	MSM6242(config, "rtc", XTAL(32'768)); // M62X42B
 
-	NVRAM(config, "nvram", nvram_device::DEFAULT_NONE); // KM6264BL-10 x2 + MAX696CFL + battery
+  WATCHDOG_TIMER(config, m_watchdog).set_time(attotime::from_msec(160000));   // MAX696
 
+	NVRAM(config, "nvram", nvram_device::DEFAULT_NONE); // KM6264BL-10 x2 + MAX696CFL + battery
 	SPEAKER(config, "mono").front_center();
 	SAA1099(config, "saa", XTAL(8'000'000) / 2).add_route(ALL_OUTPUTS, "mono", 0.10); // clock not verified
+}
+
+void manohman_state::backgamn(machine_config &config)
+{
+	manohman(config);
+	screen_device &screen(SCREEN(config, "screen"));
+	screen.set_refresh_hz(50);
+	screen.set_size(120, 7);
+	screen.set_visarea_full();
+	screen.set_physical_aspect(120, 7);
+	screen.set_color(rgb_t::white());
+	screen.set_palette("palette");
+	screen.set_screen_update(FUNC(manohman_state::screen_update));
+
+	PALETTE(config, "palette").set_entries(4);
 }
 
 
@@ -320,20 +503,26 @@ void manohman_state::manohman(machine_config &config)
 
 ROM_START( manohman )
 	ROM_REGION( 0x20000, "maincpu", 0 )
+  ROM_LOAD16_BYTE( "mom_austria_vorserie_i.bin",  0x00001, 0x10000, CRC(3c9507f9) SHA1(489a6aadfb7d61be0873bf48d428e9d915268f95) )
 	ROM_LOAD16_BYTE( "mom_austria_vorserie_ii.bin", 0x00000, 0x10000, CRC(4b57409c) SHA1(0438f5d52f4de2ece8fb684cf2d82bdea0eacf0b) )
-	ROM_LOAD16_BYTE( "mom_austria_vorserie_i.bin",  0x00001, 0x10000, CRC(3c9507f9) SHA1(489a6aadfb7d61be0873bf48d428e9d915268f95) )
 ROM_END
 
 ROM_START( backgamn )
 	ROM_REGION( 0x20000, "maincpu", 0 )
 	ROM_LOAD16_BYTE( "b_f2_i.bin",  0x00000, 0x10000, CRC(9e42937c) SHA1(85d462a560b85b03ee9d341e18815b7c396118ac) )
 	ROM_LOAD16_BYTE( "b_f2_ii.bin", 0x00001, 0x10000, CRC(8e0ee50c) SHA1(2a05c337db1131b873646aa4109593636ebaa356) )
+
+	ROM_REGION( 0x4000, "nvram", 0 ) // crafted by running the initialization
+	ROM_LOAD( "backgammon_nvram.bin", 0x0000, 0x4000, CRC(a8e9f0e4) SHA1(685ad479f836594db33e2b59f6f88ea25a5effbf) )
 ROM_END
 
 ROM_START( backgamnw )
 	ROM_REGION( 0x20000, "maincpu", 0 )
-	ROM_LOAD16_BYTE( "backgammon_wand_f2_i.u19",  0x00000, 0x10000, CRC(45e280d2) SHA1(65dff9d4884af2d37138f79d71bddd223433b13c) )
-	ROM_LOAD16_BYTE( "backgammon_wand_f2_ii.u20", 0x00001, 0x10000, CRC(ccc536c3) SHA1(82d9243d6f6e05d4ce83d1080c6c038852d2398c) )
+	ROM_LOAD16_BYTE( "backgammon_wand_f2_i.u19",  0x00001, 0x10000, CRC(45e280d2) SHA1(65dff9d4884af2d37138f79d71bddd223433b13c) )
+	ROM_LOAD16_BYTE( "backgammon_wand_f2_ii.u20", 0x00000, 0x10000, CRC(ccc536c3) SHA1(82d9243d6f6e05d4ce83d1080c6c038852d2398c) )
+
+	ROM_REGION( 0x4000, "nvram", 0 ) // crafted by running the initialization
+	ROM_LOAD( "backgammon_wand_nvram.bin", 0x0000, 0x4000, CRC(f273ded5) SHA1(eb7702235febce95efa0ed5e6fea5daf2c447853) )
 ROM_END
 
 } // anonymous namespace
@@ -345,5 +534,5 @@ ROM_END
 
 //    YEAR  NAME       PARENT    MACHINE   INPUT     STATE           INIT        ROT   COMPANY   FULLNAME                FLAGS
 GAME( 199?, manohman,  0,        manohman, manohman, manohman_state, empty_init, ROT0, "Merkur", "Mann, oh-Mann",        MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
-GAME( 1990, backgamn,  0,        manohman, backgamn, manohman_state, empty_init, ROT0, "Merkur", "Backgammon",           MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
-GAME( 1990, backgamnw, backgamn, manohman, backgamn, manohman_state, empty_init, ROT0, "Merkur", "Backgammon (Wand)",    MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
+GAME( 1990, backgamn,  0,        backgamn, backgamn, manohman_state, empty_init, ROT0, "Merkur", "Backgammon",           MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
+GAME( 1990, backgamnw, backgamn, backgamn, backgamn, manohman_state, empty_init, ROT0, "Merkur", "Backgammon (Wand)",    MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
