@@ -66,12 +66,132 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
 #include "st25.lh"
 #include "arenau.lh"
 
+#include "diserial.h"
 #include "emupal.h"
 #include "screen.h"
 #include "speaker.h"
 
 
 namespace {
+
+class nsm_bus_device : public device_t, public device_buffered_serial_interface<16>
+{
+public:
+	nsm_bus_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
+
+	auto tx_handler() { return m_tx_handler.bind(); }
+
+protected:
+	virtual void device_start() override ATTR_COLD;
+	virtual void device_reset() override ATTR_COLD;
+	virtual void tra_callback() override;
+	virtual void received_byte(u8 data) override;
+
+private:
+	TIMER_CALLBACK_MEMBER(reset_complete);
+
+	devcb_write_line m_tx_handler;
+	emu_timer *m_reset_timer = nullptr;
+	char m_command[5]{};
+	u8 m_command_length = 0;
+};
+
+DEFINE_DEVICE_TYPE_PRIVATE(NSM_BUS, nsm_bus_device, nsm_bus_device, "nsm_bus", "NSM Bus peripherals (HLE)")
+
+nsm_bus_device::nsm_bus_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
+	device_t(mconfig, NSM_BUS, tag, owner, clock),
+	device_buffered_serial_interface(mconfig, *this),
+	m_tx_handler(*this)
+{
+}
+
+void nsm_bus_device::device_start()
+{
+	m_reset_timer = timer_alloc(FUNC(nsm_bus_device::reset_complete), this);
+	save_item(NAME(m_command));
+	save_item(NAME(m_command_length));
+}
+
+void nsm_bus_device::device_reset()
+{
+	clear_fifo();
+	receive_register_reset();
+	transmit_register_reset();
+	set_data_frame(1, 8, PARITY_ODD, STOP_BITS_1);
+	set_rate(9600);
+	m_reset_timer->adjust(attotime::never);
+	m_command_length = 0;
+	m_tx_handler(1);
+}
+
+void nsm_bus_device::tra_callback()
+{
+	m_tx_handler(transmit_register_get_data_bit());
+}
+
+TIMER_CALLBACK_MEMBER(nsm_bus_device::reset_complete)
+{
+	for (const char byte : std::string_view(":MR\n"))
+		transmit_byte(byte);
+}
+
+void nsm_bus_device::received_byte(u8 data)
+{
+	if (is_receive_framing_error() || is_receive_parity_error())
+	{
+		m_command_length = 0;
+		return;
+	}
+
+	if (data == ':')
+	{
+		m_command[0] = data;
+		m_command_length = 1;
+		return;
+	}
+
+	if (m_command_length && m_command_length < std::size(m_command) && data != '\n')
+	{
+		m_command[m_command_length++] = data;
+		return;
+	}
+
+	if (m_command_length && data == '\n')
+	{
+		const std::string_view command(m_command, m_command_length);
+		std::string_view reply;
+		if (command == ":MR")
+		{
+			reply = "\x06MR\n";
+			// The firmware waits for a separate reset completion message after the ACK.
+			m_reset_timer->adjust(attotime::from_msec(20));
+		}
+		else if (command == ":SS")
+			reply = "\x06SS\n";
+		else if (command == ":MC")
+			reply = "\x06MC 2.0\n"; // Coin validator version. Cash Casino accepts major versions 2 through 9.
+		else if (command == ":MP")
+			reply = "\x06MP 000000\n"; // Validator identification.
+		else if (command == ":FM")
+			reply = "\x06" "FM\n";
+		else if (command == ":MV1")
+			reply = "\x06MV1\n";
+		else if (command == ":MN1O")
+			reply = "\x06MN1O\n";
+		else if (command == ":Mn00")
+			reply = "\x06Mn00\n";
+		else if (command == ":Mq00")
+			reply = "\x06Mq00\n";
+		else if (command == ":ML2")
+			reply = "\x06ML2\n";
+		else if (command == ":ML3")
+			reply = "\x06ML3\n";
+
+		for (const char byte : reply)
+			transmit_byte(byte);
+	}
+	m_command_length = 0;
+}
 
 class st25_state : public driver_device
 {
@@ -84,11 +204,14 @@ public:
 		m_duart(*this, "duart"),
 		m_rs232(*this, "rs232"),
 		m_lcd(*this, "lcd"),
+		m_port16(*this, "PORT16"),
+		m_port17(*this, "PORT17"),
 		m_outputs(*this, "out%d", 0U)
 	{ }
 
 	void st25_1(machine_config &config) ATTR_COLD;
 	void arenau(machine_config &config) ATTR_COLD;
+	void cashcas(machine_config &config) ATTR_COLD;
 	void st25_2(machine_config &config) ATTR_COLD;
 	void st25_3(machine_config &config) ATTR_COLD;
 
@@ -108,10 +231,15 @@ private:
 	required_device<scn2681_device> m_duart;
 	required_device<rs232_port_device> m_rs232;
 	required_device<hd44780_device> m_lcd;
+	required_ioport m_port16;
+	required_ioport m_port17;
 	output_finder<128> m_outputs;
 	u8 m_lamp_row = 0;
 	u8 m_motor_outputs = 0;
 	u8 m_board_shift = 0;
+	u64 m_output_shift = 0;
+	u32 m_input_shift = 0;
+	bool m_input_clock = true;
 
 	void io_map(address_map &map) ATTR_COLD;
 	void program_map_st25(address_map &map) ATTR_COLD;
@@ -123,7 +251,9 @@ private:
 	void service_data_w(int state);
 	void board_data_w(int state);
 	void service_clock_w(int state);
+	void input_clock_w(int state);
 	void service_strobe_w(u8 data);
+	void loadin_w(u8 data);
 	void loadout_w(u8 data);
 	void loadmot_w(u8 data);
 	HD44780_PIXEL_UPDATE(lcd_pixel_update);
@@ -137,7 +267,7 @@ void st25_state::io_map(address_map &map)
 	map(0x0000, 0x1fff).w(FUNC(st25_state::service_strobe_w)); // Y0 Service strobe
 	map(0x2000, 0x3fff).w(FUNC(st25_state::loadout_w)); // Y1 IOS load out
 	map(0x4000, 0x5fff).w(FUNC(st25_state::loadmot_w)); // Y2 IOS load mot
-	map(0x6000, 0x7fff).noprw(); // Y3 IOS load in
+	map(0x6000, 0x7fff).w(FUNC(st25_state::loadin_w)); // Y3 IOS load in
 	map(0x8000, 0x9fff).noprw(); // Y4 ICB1B oscillator ?
 	map(0xa000, 0xbfff).w(FUNC(st25_state::io5_w)); // Y5 Sound ST
 	map(0xc000, 0xdfff).rw(m_duart, FUNC(scn2681_device::read), FUNC(scn2681_device::write)); // Y6 DUART
@@ -197,8 +327,30 @@ void st25_state::service_clock_w(int state)
 {
 	// Both TxD0 and SCK0 are inverted before reaching the service keyboard.
 	if (m_service_clock && !state)
+	{
 		m_service = (m_service << 1) | !m_service_data;
+		m_output_shift = (m_output_shift << 1) | !m_service_data;
+	}
 	m_service_clock = state;
+}
+
+void st25_state::input_clock_w(int state)
+{
+	if (m_input_clock && !state)
+	{
+		// LB905 connects the serial output of port 11 to the input of port 17.
+		// The output chain comprises the seven 4094s at ports 5 through 11.
+		m_input_shift = (m_input_shift << 1) | BIT(m_output_shift, 55);
+		m_maincpu->rxd_w<0>(BIT(m_input_shift, 23));
+	}
+	m_input_clock = state;
+}
+
+void st25_state::loadin_w(u8 data)
+{
+	// The 4021s shift out port 15 first, then 16 and 17. Port 15's two
+	// external inputs are pulled high. The motor controller inputs are TODO.
+	m_input_shift = (0xc0U << 16) | (m_port16->read() << 8) | m_port17->read();
 }
 
 void st25_state::service_strobe_w(u8 data)
@@ -295,6 +447,9 @@ void st25_state::machine_start()
 	save_item(NAME(m_lamp_row));
 	save_item(NAME(m_motor_outputs));
 	save_item(NAME(m_board_shift));
+	save_item(NAME(m_output_shift));
+	save_item(NAME(m_input_shift));
+	save_item(NAME(m_input_clock));
 }
 
 void st25_state::st25_1(machine_config &config)
@@ -308,6 +463,7 @@ void st25_state::st25_1(machine_config &config)
 	m_maincpu->txd_handler<0>().set(FUNC(st25_state::service_data_w));
 	m_maincpu->txd_handler<1>().set(FUNC(st25_state::board_data_w));
 	m_maincpu->sck_out_cb().set(FUNC(st25_state::service_clock_w));
+	m_maincpu->rxclk_out_cb().set(FUNC(st25_state::input_clock_w));
 	//m_maincpu->txd1_cb().set(FUNC(st25_state::txd1_w)); // Money
 
 	RS232_PORT(config, m_rs232); // NSM DATAprint
@@ -344,6 +500,15 @@ void st25_state::arenau(machine_config &config)
 {
 	st25_1(config);
 	config.set_default_layout(layout_arenau);
+}
+
+void st25_state::cashcas(machine_config &config)
+{
+	st25_1(config);
+
+	nsm_bus_device &nsm_bus(NSM_BUS(config, "nsm_bus", 0));
+	m_maincpu->txd_handler<1>().append(nsm_bus, FUNC(nsm_bus_device::rx_w));
+	nsm_bus.tx_handler().set(m_maincpu, FUNC(v25_device::rxd_w<1>));
 }
 
 void st25_state::st25_2(machine_config &config)
@@ -770,7 +935,7 @@ GAME(1998, cttower,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panthe
 GAME(1998, jamaica,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, majesto,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Majesto",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, purpurr,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Pur Pur Royal",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1999, cashcas,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK) // Program identifies itself as NSM/CASHCASINO M2050:990428
+GAME(1999, cashcas,   0,     cashcas, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK) // Program identifies itself as NSM/CASHCASINO M2050:990428
 GAME(1999, robin,     0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Robin",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2000, bgaction,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Big Action 3000 E", MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2001, stakeoff,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Super Take Off E",  MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
