@@ -484,7 +484,7 @@ void manohman_state::manohman(machine_config &config)
 void manohman_state::backgamn(machine_config &config)
 {
 	manohman(config);
-	screen_device &screen(SCREEN(config, "screen", SCREEN_TYPE_RASTER));
+	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_refresh_hz(50);
 	screen.set_size(120, 7);
 	screen.set_visarea_full();
