@@ -319,7 +319,7 @@ void blaucds32_state::blaucds32(machine_config &config)
 	m_maincpu->port_out_cb<1>().set(FUNC(blaucds32_state::main_p1_w));
 	m_maincpu->port_in_cb<3>().set(FUNC(blaucds32_state::main_p3_r));
 
-	SCREEN(config, m_screen, SCREEN_TYPE_RASTER);
+	SCREEN(config, m_screen);
 	SAA5350(config, m_crtc, 6_MHz_XTAL); // Siemens M4613D/A, compatible with SAA5350/SAA5351
 	m_crtc->set_screen(m_screen);
 	m_crtc->set_memory(m_maincpu, AS_DATA);
