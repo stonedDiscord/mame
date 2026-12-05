@@ -20,6 +20,8 @@
 #include <bit>
 #include <cfenv>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 #if defined(__clang_major__) && (__clang_major__ < 12)
 // can't guarantee floating point environment control works
@@ -359,7 +361,7 @@ class drcbe_c : public drcbe_interface
 {
 public:
 	// construction/destruction
-	drcbe_c(drcuml_state &drcuml, device_t &device, drc_cache &cache, uint32_t flags, int modes, int addrbits, int ignorebits);
+	drcbe_c(drcuml_state &drcuml, device_t &device, drc_cache &cache, uint32_t flags, int modes, int addrbits, int ignorebits, uint32_t max_sequence_length);
 	virtual ~drcbe_c();
 
 	// required overrides
@@ -368,6 +370,8 @@ public:
 	virtual void generate(drcuml_block &block, const uml::instruction *instlist, uint32_t numinst) override;
 	virtual bool hash_exists(uint32_t mode, uint32_t pc) const noexcept override;
 	virtual void hash_invalidate_range(uint32_t pcstart, uint32_t pcend) noexcept override;
+	virtual hash_codeptr hash_get_codeptr(uint32_t mode, uint32_t pc) const noexcept override;
+	virtual bool hash_set_codeptr(uint32_t mode, uint32_t pc, hash_codeptr code) noexcept override;
 	virtual void get_info(drcbe_info &info) const noexcept override;
 
 private:
@@ -439,9 +443,17 @@ const uint32_t drcbe_c::s_condition_map[] =
 //  drcbe_c - constructor
 //-------------------------------------------------
 
-drcbe_c::drcbe_c(drcuml_state &drcuml, device_t &device, drc_cache &cache, uint32_t flags, int modes, int addrbits, int ignorebits) :
+drcbe_c::drcbe_c(
+		drcuml_state &drcuml,
+		device_t &device,
+		drc_cache &cache,
+		uint32_t flags,
+		int modes,
+		int addrbits,
+		int ignorebits,
+		uint32_t max_sequence_length) :
 	drcbe_interface(drcuml, cache, device),
-	m_hash(cache, modes, addrbits, ignorebits, drcuml.max_sequence_length()),
+	m_hash(cache, modes, addrbits, ignorebits, max_sequence_length),
 	m_map(cache, 0xaaaaaaaa55555555),
 	m_fixup_delegate(&drcbe_c::fixup_label, this)
 {
@@ -477,18 +489,17 @@ void drcbe_c::generate(drcuml_block &block, const instruction *instlist, uint32_
 {
 	// Calculate the max possible number of register clears required
 	uint32_t regclears = 0;
-
 	for (int inum = 0; inum < numinst; inum++)
 	{
 		const instruction &inst = instlist[inum];
 
-		if (inst.size() != 4)
-			continue;
-
-		for (int pnum = 0; pnum < inst.numparams(); pnum++)
+		if (inst.size() == 4)
 		{
-			if (inst.is_param_out(pnum) && inst.param(pnum).is_int_register())
-				regclears++;
+			for (int pnum = 0; pnum < inst.numparams(); pnum++)
+			{
+				if (inst.is_param_out(pnum) && inst.param(pnum).is_int_register())
+					regclears++;
+			}
 		}
 	}
 
@@ -498,6 +509,7 @@ void drcbe_c::generate(drcuml_block &block, const instruction *instlist, uint32_
 	m_map.block_begin(block);
 
 	// begin codegen; fail if we can't
+	// FIXME: this is usually sufficient, but doesn't account for the size of immediates or instructions with four parameters
 	drccodeptr *cachetop = block.invariant()
 			? m_cache.begin_codegen_invariant((numinst + regclears) * sizeof(drcbec_instruction) * 4)
 			: m_cache.begin_codegen((numinst + regclears) * sizeof(drcbec_instruction) * 4);
@@ -563,45 +575,45 @@ void drcbe_c::generate(drcuml_block &block, const instruction *instlist, uint32_
 					psize[pnum] = inst.size();
 				if (opcode == OP_LOAD || opcode == OP_FLOAD)
 					psize[2] = 4;
-				if (opcode == OP_STORE || opcode == OP_FSTORE)
+				else if (opcode == OP_STORE || opcode == OP_FSTORE)
 					psize[1] = 4;
-				if (opcode == OP_READ || opcode == OP_FREAD)
+				else if (opcode == OP_READ || opcode == OP_FREAD)
 					psize[1] = psize[2] = 4;
-				if (opcode == OP_WRITE || opcode == OP_FWRITE)
+				else if (opcode == OP_WRITE || opcode == OP_FWRITE)
 					psize[0] = psize[2] = 4;
-				if (opcode == OP_READM)
+				else if (opcode == OP_READM)
 					psize[1] = psize[3] = 4;
-				if (opcode == OP_WRITEM)
+				else if (opcode == OP_WRITEM)
 					psize[0] = psize[3] = 4;
-				if (opcode == OP_SEXT && inst.param(2).size() != SIZE_QWORD)
+				else if (opcode == OP_SEXT && inst.param(2).size() != SIZE_QWORD)
 					psize[1] = 4;
-				if (opcode == OP_FTOINT)
+				else if (opcode == OP_FTOINT)
 					psize[0] = 1 << inst.param(2).size();
-				if (opcode == OP_FFRINT || opcode == OP_FFRFLT)
+				else if (opcode == OP_FFRINT || opcode == OP_FFRFLT)
 					psize[1] = 1 << inst.param(2).size();
 
 				// pre-expand opcodes that encode size/scale in them
 				if (opcode == OP_LOAD)
 					opcode = opcode_t(OP_LOAD1 + unsigned(inst.param(3).size() * 4 + inst.param(3).scale()));
-				if (opcode == OP_LOADS)
+				else if (opcode == OP_LOADS)
 					opcode = opcode_t(OP_LOADS1 + unsigned(inst.param(3).size() * 4 + inst.param(3).scale()));
-				if (opcode == OP_STORE)
+				else if (opcode == OP_STORE)
 					opcode = opcode_t(OP_STORE1 + unsigned(inst.param(3).size() * 4 + inst.param(3).scale()));
-				if (opcode == OP_READ)
+				else if (opcode == OP_READ)
 					opcode = opcode_t(OP_READ1 + unsigned(inst.param(2).size()));
-				if (opcode == OP_READM)
+				else if (opcode == OP_READM)
 					opcode = opcode_t(OP_READM1 + unsigned(inst.param(3).size()));
-				if (opcode == OP_WRITE)
+				else if (opcode == OP_WRITE)
 					opcode = opcode_t(OP_WRITE1 + unsigned(inst.param(2).size()));
-				if (opcode == OP_WRITEM)
+				else if (opcode == OP_WRITEM)
 					opcode = opcode_t(OP_WRITEM1 + unsigned(inst.param(3).size()));
-				if (opcode == OP_SEXT)
+				else if (opcode == OP_SEXT)
 					opcode = opcode_t(OP_SEXT1 + unsigned(inst.param(2).size()));
-				if (opcode == OP_FTOINT)
+				else if (opcode == OP_FTOINT)
 					opcode = opcode_t(OP_FTOI4T + unsigned(5 * (inst.param(2).size() - 2) + inst.param(3).rounding()));
-				if (opcode == OP_FFRINT)
+				else if (opcode == OP_FFRINT)
 					opcode = opcode_t(OP_FFRI4 + unsigned(inst.param(2).size() - 2));
-				if (opcode == OP_FFRFLT)
+				else if (opcode == OP_FFRFLT)
 					opcode = opcode_t(OP_FFRFS + unsigned(inst.param(2).size() - 2));
 
 				// count how many bytes of immediates we need
@@ -706,6 +718,39 @@ bool drcbe_c::hash_exists(uint32_t mode, uint32_t pc) const noexcept
 void drcbe_c::hash_invalidate_range(uint32_t pcstart, uint32_t pcend) noexcept
 {
 	m_hash.invalidate_range(pcstart, pcend);
+}
+
+
+//-------------------------------------------------
+//  hash_get_codeptr/hash_set_codeptr - direct hash
+//  access, letting a front-end point an entry back
+//  at code it generated earlier
+//-------------------------------------------------
+
+drcbe_c::hash_codeptr drcbe_c::hash_get_codeptr(uint32_t mode, uint32_t pc) const noexcept
+{
+	if (m_hash.code_exists(mode, pc))
+		return hash_codeptr{ m_hash.get_codeptr(mode, pc), m_cache.flush_count() };
+	else
+		return hash_codeptr();
+}
+
+bool drcbe_c::hash_set_codeptr(uint32_t mode, uint32_t pc, hash_codeptr code) noexcept
+{
+	if (UNEXPECTED((m_cache.flush_count() != code.aux) || !m_cache.contains_transient_pointer(code.ptr)))
+	{
+		if (!code.ptr)
+			osd_printf_error("drcbe_c(%s): Attempt to connect %u:%x to null code pointer.\n", m_device.tag(), mode, pc);
+		else if (m_cache.flush_count() != code.aux)
+			osd_printf_error("drcbe_c(%s): Attempt to connect %u:%x to code pointer from previous generation.\n", m_device.tag(), mode, pc);
+		else
+			osd_printf_error("drcbe_c(%s): Attempt to connect %u:%x to code pointer outside transient cache.\n", m_device.tag(), mode, pc);
+		std::fflush(stdout);
+		std::fflush(stderr);
+		std::abort();
+	}
+
+	return m_hash.set_codeptr(mode, pc, code.ptr);
 }
 
 
@@ -1158,41 +1203,41 @@ int drcbe_c::execute(code_handle &entry)
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXU, 4, 0):      // BFXU    dst,src,shift,width[,f]
-				PARAM0 = rotr_32(PARAM1, PARAM2 + PARAM3) >> (-int32_t(PARAM3) & 0x1f);
+				PARAM0 = std::rotr(PARAM1, PARAM2 + PARAM3) >> (-int32_t(PARAM3) & 0x1f);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXU, 4, 1):
-				temp32 = rotr_32(PARAM1, PARAM2 + PARAM3) >> (-int32_t(PARAM3) & 0x1f);
+				temp32 = std::rotr(PARAM1, PARAM2 + PARAM3) >> (-int32_t(PARAM3) & 0x1f);
 				flags = FLAGS_NZ(temp32);
 				PARAM0 = temp32;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXS, 4, 0):      // BFXS    dst,src,shift,width[,f]
-				PARAM0 = uint32_t(int32_t(rotr_32(PARAM1, PARAM2 + PARAM3)) >> (-int32_t(PARAM3) & 0x1f));
+				PARAM0 = uint32_t(int32_t(std::rotr(PARAM1, PARAM2 + PARAM3)) >> (-int32_t(PARAM3) & 0x1f));
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXS, 4, 1):
-				temp32 = uint32_t(int32_t(rotr_32(PARAM1, PARAM2 + PARAM3)) >> (-int32_t(PARAM3) & 0x1f));
+				temp32 = uint32_t(int32_t(std::rotr(PARAM1, PARAM2 + PARAM3)) >> (-int32_t(PARAM3) & 0x1f));
 				flags = FLAGS_NZ(temp32);
 				PARAM0 = temp32;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLAND, 4, 0):    // ROLAND  dst,src,count,mask[,f]
-				PARAM0 = rotl_32(PARAM1, PARAM2) & PARAM3;
+				PARAM0 = std::rotl(PARAM1, PARAM2) & PARAM3;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLAND, 4, 1):
-				temp32 = rotl_32(PARAM1, PARAM2) & PARAM3;
+				temp32 = std::rotl(PARAM1, PARAM2) & PARAM3;
 				flags = FLAGS_NZ(temp32);
 				PARAM0 = temp32;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLINS, 4, 0):    // ROLINS  dst,src,count,mask[,f]
-				PARAM0 = (PARAM0 & ~PARAM3) | (rotl_32(PARAM1, PARAM2) & PARAM3);
+				PARAM0 = (PARAM0 & ~PARAM3) | (std::rotl(PARAM1, PARAM2) & PARAM3);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLINS, 4, 1):
-				temp32 = (PARAM0 & ~PARAM3) | (rotl_32(PARAM1, PARAM2) & PARAM3);
+				temp32 = (PARAM0 & ~PARAM3) | (std::rotl(PARAM1, PARAM2) & PARAM3);
 				flags = FLAGS_NZ(temp32);
 				PARAM0 = temp32;
 				break;
@@ -1451,12 +1496,12 @@ int drcbe_c::execute(code_handle &entry)
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROL, 4, 0):       // ROL     dst,src,count[,f]
-				PARAM0 = rotl_32(PARAM1, PARAM2);
+				PARAM0 = std::rotl(PARAM1, PARAM2);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROL, 4, 1):
 				shift = PARAM2 & 31;
-				temp32 = rotl_32(PARAM1, shift);
+				temp32 = std::rotl(PARAM1, shift);
 				flags = FLAGS_NZ(temp32);
 				if (shift != 0)
 					flags |= ((PARAM1 << (shift - 1)) >> 31) & FLAG_C;
@@ -1486,12 +1531,12 @@ int drcbe_c::execute(code_handle &entry)
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROR, 4, 0):       // ROR     dst,src,count[,f]
-				PARAM0 = rotr_32(PARAM1, PARAM2);
+				PARAM0 = std::rotr(PARAM1, PARAM2);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROR, 4, 1):
 				shift = PARAM2 & 31;
-				temp32 = rotr_32(PARAM1, shift);
+				temp32 = std::rotr(PARAM1, shift);
 				flags = FLAGS_NZ(temp32);
 				if (shift != 0)
 					flags |= (PARAM1 >> (shift - 1)) & FLAG_C;
@@ -1860,41 +1905,41 @@ int drcbe_c::execute(code_handle &entry)
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXU, 8, 0):      // BFXU    dst,src,shift,width[,f]
-				DPARAM0 = rotr_64(DPARAM1, DPARAM2 + DPARAM3) >> (-int64_t(DPARAM3) & 0x3f);
+				DPARAM0 = std::rotr(DPARAM1, DPARAM2 + DPARAM3) >> (-int64_t(DPARAM3) & 0x3f);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXU, 8, 1):
-				temp64 = rotr_64(DPARAM1, DPARAM2 + DPARAM3) >> (-int64_t(DPARAM3) & 0x3f);
+				temp64 = std::rotr(DPARAM1, DPARAM2 + DPARAM3) >> (-int64_t(DPARAM3) & 0x3f);
 				flags = FLAGS_NZ(temp64);
 				DPARAM0 = temp64;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXS, 8, 0):      // BFXS    dst,src,shift,width[,f]
-				DPARAM0 = uint64_t(int64_t(rotr_64(DPARAM1, DPARAM2 + DPARAM3)) >> (-int64_t(DPARAM3) & 0x3f));
+				DPARAM0 = uint64_t(int64_t(std::rotr(DPARAM1, DPARAM2 + DPARAM3)) >> (-int64_t(DPARAM3) & 0x3f));
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_BFXS, 8, 1):
-				temp64 = uint64_t(int64_t(rotr_64(DPARAM1, DPARAM2 + DPARAM3)) >> (-int64_t(DPARAM3) & 0x3f));
+				temp64 = uint64_t(int64_t(std::rotr(DPARAM1, DPARAM2 + DPARAM3)) >> (-int64_t(DPARAM3) & 0x3f));
 				flags = FLAGS_NZ(temp64);
 				DPARAM0 = temp64;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLAND, 8, 0):    // DROLAND dst,src,count,mask[,f]
-				DPARAM0 = rotl_64(DPARAM1, DPARAM2) & DPARAM3;
+				DPARAM0 = std::rotl(DPARAM1, DPARAM2) & DPARAM3;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLAND, 8, 1):
-				temp64 = rotl_64(DPARAM1, DPARAM2) & DPARAM3;
+				temp64 = std::rotl(DPARAM1, DPARAM2) & DPARAM3;
 				flags = FLAGS_NZ(temp64);
 				DPARAM0 = temp64;
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLINS, 8, 0):    // DROLINS dst,src,count,mask[,f]
-				DPARAM0 = (DPARAM0 & ~DPARAM3) | (rotl_64(DPARAM1, DPARAM2) & DPARAM3);
+				DPARAM0 = (DPARAM0 & ~DPARAM3) | (std::rotl(DPARAM1, DPARAM2) & DPARAM3);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROLINS, 8, 1):
-				temp64 = (DPARAM0 & ~DPARAM3) | (rotl_64(DPARAM1, DPARAM2) & DPARAM3);
+				temp64 = (DPARAM0 & ~DPARAM3) | (std::rotl(DPARAM1, DPARAM2) & DPARAM3);
 				flags = FLAGS_NZ(temp64);
 				DPARAM0 = temp64;
 				break;
@@ -2129,12 +2174,12 @@ int drcbe_c::execute(code_handle &entry)
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROL, 8, 0):       // DROL    dst,src,count[,f]
-				DPARAM0 = rotl_64(DPARAM1, DPARAM2);
+				DPARAM0 = std::rotl(DPARAM1, DPARAM2);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROL, 8, 1):
 				shift = DPARAM2 & 63;
-				temp64 = rotl_64(DPARAM1, shift);
+				temp64 = std::rotl(DPARAM1, shift);
 				flags = FLAGS_NZ(temp64);
 				if (shift != 0)
 					flags |= ((DPARAM1 << (shift - 1)) >> 63) & FLAG_C;
@@ -2164,12 +2209,12 @@ int drcbe_c::execute(code_handle &entry)
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROR, 8, 0):       // DROR    dst,src,count[,f]
-				DPARAM0 = rotr_64(DPARAM1, DPARAM2);
+				DPARAM0 = std::rotr(DPARAM1, DPARAM2);
 				break;
 
 			case MAKE_OPCODE_SHORT(OP_ROR, 8, 1):
 				shift = DPARAM2 & 63;
-				temp64 = rotr_64(DPARAM1, shift);
+				temp64 = std::rotr(DPARAM1, shift);
 				flags = FLAGS_NZ(temp64);
 				if (shift != 0)
 					flags |= (DPARAM1 >> (shift - 1)) & FLAG_C;
@@ -2599,9 +2644,10 @@ std::unique_ptr<drcbe_interface> make_drcbe_c(
 		uint32_t flags,
 		int modes,
 		int addrbits,
-		int ignorebits)
+		int ignorebits,
+		uint32_t max_sequence_length)
 {
-	return std::unique_ptr<drcbe_interface>(new drcbe_c(drcuml, device, cache, flags, modes, addrbits, ignorebits));
+	return std::unique_ptr<drcbe_interface>(new drcbe_c(drcuml, device, cache, flags, modes, addrbits, ignorebits, max_sequence_length));
 }
 
 } // namespace drc
