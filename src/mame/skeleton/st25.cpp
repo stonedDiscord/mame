@@ -110,6 +110,7 @@ private:
 	required_device<hd44780_device> m_lcd;
 	output_finder<128> m_outputs;
 	u8 m_lamp_row = 0;
+	u8 m_motor_outputs = 0;
 
 	void io_map(address_map &map) ATTR_COLD;
 	void program_map_st25(address_map &map) ATTR_COLD;
@@ -122,6 +123,7 @@ private:
 	void service_clock_w(int state);
 	void service_strobe_w(u8 data);
 	void loadout_w(u8 data);
+	void loadmot_w(u8 data);
 	HD44780_PIXEL_UPDATE(lcd_pixel_update);
 };
 
@@ -132,7 +134,7 @@ void st25_state::io_map(address_map &map)
 
 	map(0x0000, 0x1fff).w(FUNC(st25_state::service_strobe_w)); // Y0 Service strobe
 	map(0x2000, 0x3fff).w(FUNC(st25_state::loadout_w)); // Y1 IOS load out
-	map(0x4000, 0x5fff).noprw(); // Y2 IOS load mot
+	map(0x4000, 0x5fff).w(FUNC(st25_state::loadmot_w)); // Y2 IOS load mot
 	map(0x6000, 0x7fff).noprw(); // Y3 IOS load in
 	map(0x8000, 0x9fff).noprw(); // Y4 ICB1B oscillator ?
 	map(0xa000, 0xbfff).w(FUNC(st25_state::io5_w)); // Y5 Sound ST
@@ -213,6 +215,13 @@ void st25_state::loadout_w(u8 data)
 	m_lamp_row = (m_lamp_row + 1) & 7;
 }
 
+void st25_state::loadmot_w(u8 data)
+{
+	// The motor board has its own 8-bit latch.  Keep it independent of the
+	// lamp latch as on the 25.2 motor-control PCB.
+	m_motor_outputs = data;
+}
+
 HD44780_PIXEL_UPDATE(st25_state::lcd_pixel_update)
 {
 	if (line == 0 && pos < 16)
@@ -276,7 +285,7 @@ void st25_state::machine_start()
 	save_item(NAME(m_topk));
 	save_item(NAME(m_botk));
 	save_item(NAME(m_lamp_row));
-	m_outputs.resolve();
+	save_item(NAME(m_motor_outputs));
 }
 
 void st25_state::st25_1(machine_config &config)
