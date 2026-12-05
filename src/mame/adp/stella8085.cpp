@@ -24,7 +24,7 @@ Dice Master reference: https://www.youtube.com/watch?v=NlB06dMxjME
 Merkur Disc reference: https://www.youtube.com/watch?v=1NjJPkzg9Mk
 Nova Kniffi reference: https://www.youtube.com/watch?v=YBq2Z1irXek
 
-At first boot the machine requires initialization by pressing Up 1,- and Initialize at the same time.
+With blank battery-backed RAM, press Up 1,- and Initialize at the same time.
 Opening the door puts the machine into service mode where the keys on the service keyboard actually do something.
 */
 
@@ -37,6 +37,7 @@ Opening the door puts the machine into service mode where the keys on the servic
 #include "machine/i8279.h"
 #include "machine/mc146818.h"
 #include "machine/msm6242.h"
+#include "machine/nvram.h"
 #include "machine/steppers.h"
 #include "sound/beep.h"
 
@@ -223,7 +224,7 @@ void stella8085_state::machine_start()
 void stella8085_state::large_program_map(address_map &map)
 {
 	map(0x0000, 0x7fff).rom(); // ICE6
-	map(0x8000, 0x9fff).ram(); // ICC6
+	map(0x8000, 0x9fff).ram().share("nvram"); // ICC6
 	map(0xa000, 0xffff).rom(); // ICD6
 }
 
@@ -232,13 +233,13 @@ void stella8085_state::program_map(address_map &map)
 	map(0x0000, 0x8fff).rom(); // ICE6, ICD6, ICC5
 	map(0x9000, 0x933f).rw("rtc", FUNC(mc146818_device::read_direct), FUNC(mc146818_device::write_direct));
 	map(0xa000, 0xafff).ram(); // ??
-	map(0xc000, 0xc7ff).ram(); // ICC6
+	map(0xc000, 0xc7ff).ram().share("nvram"); // ICC6
 }
 
 void stella8085_state::program_4040_map(address_map &map)
 {
 	map(0x0000, 0x4fff).rom();
-	map(0x5000, 0x5fff).ram();
+	map(0x5000, 0x5fff).ram().share("nvram");
 	map(0x6000, 0x633f).rw("rtc", FUNC(mc146818_device::read_direct), FUNC(mc146818_device::write_direct));
 	map(0x7000, 0x7fff).rom();
 }
@@ -945,6 +946,7 @@ void stella8085_state::mainboard(machine_config &config, const XTAL &clock)
 
 	I8256(config, m_uart, clock / 2);
 	m_uart->int_callback().set_inputline(m_maincpu, I8085_INTR_LINE);
+	m_maincpu->in_inta_func().set(m_uart, FUNC(i8256_device::inta_r));
 
 	RS232_PORT(config, m_rs232, default_rs232_devices, nullptr);
 	m_uart->txd_handler().set(m_rs232, FUNC(rs232_port_device::write_txd));
@@ -964,7 +966,7 @@ void stella8085_state::doppelpot(machine_config &config)
 {
 	mainboard(config, 6.144_MHz_XTAL);
 	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::program_map);
-	m_maincpu->in_inta_func().set(m_uart, FUNC(i8256_device::inta_r));
+	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
 
 	m_uart->out_p2_callback().set(FUNC(stella8085_state::machine1_w)); //M1-4
 	m_uart->in_p1_callback().set(FUNC(stella8085_state::lw_r));
@@ -992,6 +994,8 @@ void stella8085_state::dicemstr(machine_config &config)
 {
 	mainboard(config, 10.240_MHz_XTAL / 2); // CPU divider not verified
 	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::large_program_map);
+
+	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
 
 	RTC62421(config, "rtc", 32.768_kHz_XTAL);
 
