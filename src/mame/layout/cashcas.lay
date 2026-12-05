@@ -1,0 +1,115 @@
+<?xml version="1.0"?>
+<!-- license:CC0-1.0 -->
+<mamelayout version="2">
+	<element name="case"><rect><color red="0.035" green="0.042" blue="0.054" /></rect></element>
+	<element name="glass"><rect><color red="0.065" green="0.082" blue="0.105" /></rect></element>
+	<element name="chrome"><rect><color red="0.52" green="0.59" blue="0.66" /></rect></element>
+	<element name="gold"><rect><color red="0.94" green="0.70" blue="0.27" /></rect></element>
+	<element name="red"><rect><color red="0.42" green="0.03" blue="0.08" /></rect></element>
+	<element name="blue"><rect><color red="0.02" green="0.15" blue="0.39" /></rect></element>
+	<element name="title"><text string="Cash Casino"><color red="1" green="0.92" blue="0.81" /></text></element>
+	<element name="special"><text string="SONDERSPIELE"><color red="1" green="0.82" blue="0.42" /></text></element>
+	<element name="credit"><text string="MÜNZSPEICHER"><color red="1" green="0.82" blue="0.42" /></text></element>
+	<element name="digit" defstate="0"><led7seg><color red="1" green="0.12" blue="0.07" /></led7seg></element>
+	<element name="100"><text string="100"><color red="1" green="0.87" blue="0.46" /></text></element>
+	<element name="award_50"><text string="50"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_35"><text string="35"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_48"><text string="48"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_24"><text string="24"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_12"><text string="12"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_6"><text string="6"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_3"><text string="3"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_45"><text string="45"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_25"><text string="25"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_36"><text string="36"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_16"><text string="16"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_8"><text string="8"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_4"><text string="4"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="award_2"><text string="2"><color red="1" green="0.87" blue="0.53" /></text></element>
+	<element name="320"><text string="320" /></element>
+	<element name="180"><text string="180" /></element>
+	<element name="80"><text string="80" /></element>
+	<element name="40"><text string="40" /></element>
+	<element name="240"><text string="240" /></element>
+	<element name="120"><text string="120" /></element>
+	<element name="60"><text string="60" /></element>
+	<element name="30"><text string="30" /></element>
+	<element name="four"><text string="4"><color red="1" green="0.88" blue="0.56" /></text></element>
+	<element name="button_gold"><disk><color red="0.94" green="0.65" blue="0.14" /></disk></element>
+	<element name="button_red"><disk><color red="0.78" green="0.03" blue="0.08" /></disk></element>
+
+	<group name="award">
+		<bounds x="0" y="0" width="64" height="25" />
+		<element ref="gold"><bounds x="0" y="0" width="64" height="25" /></element>
+		<element ref="blue"><bounds x="2" y="2" width="60" height="21" /></element>
+		<element ref="~value~"><bounds x="4" y="3" width="56" height="19" /></element>
+	</group>
+
+	<view name="Cash Casino">
+		<bounds x="0" y="0" width="350" height="450" />
+		<element ref="case"><bounds x="0" y="0" width="350" height="450" /></element>
+		<element ref="chrome"><bounds x="8" y="8" width="334" height="432" /></element>
+		<element ref="glass"><bounds x="11" y="11" width="328" height="426" /></element>
+		<element ref="special"><bounds x="107" y="22" width="49" height="7" /></element>
+		<element ref="credit"><bounds x="182" y="22" width="62" height="7" /></element>
+		<repeat count="3">
+			<param name="n" start="0" increment="1" />
+			<param name="x" start="112" increment="13" />
+			<element name="digit~n~" ref="digit"><bounds x="~x~" y="32" width="11" height="18" /></element>
+		</repeat>
+		<repeat count="5">
+			<param name="n" start="3" increment="1" />
+			<param name="x" start="182" increment="13" />
+			<element name="digit~n~" ref="digit"><bounds x="~x~" y="32" width="11" height="18" /></element>
+		</repeat>
+		<screen tag="screen"><bounds x="98" y="59" width="156" height="13" /></screen>
+
+		<element ref="100"><bounds x="85" y="78" width="66" height="28" /></element>
+		<element ref="100"><bounds x="199" y="78" width="66" height="28" /></element>
+		<element ref="gold"><bounds x="76" y="109" width="198" height="96" /></element>
+		<element ref="blue"><bounds x="79" y="112" width="192" height="90" /></element>
+		<repeat count="3">
+			<param name="x" start="86" increment="61" />
+			<element ref="chrome"><bounds x="~x~" y="131" width="56" height="63" /></element>
+			<element ref="case"><bounds x="~x~" y="134" width="56" height="57" /></element>
+		</repeat>
+		<element ref="title"><bounds x="73" y="204" width="204" height="32" /></element>
+
+		<param name="value" value="award_50" /><group ref="award"><bounds x="16" y="94" width="56" height="25" /></group>
+		<param name="value" value="award_35" /><group ref="award"><bounds x="16" y="122" width="56" height="25" /></group>
+		<param name="value" value="award_48" /><group ref="award"><bounds x="16" y="150" width="56" height="25" /></group>
+		<param name="value" value="award_24" /><group ref="award"><bounds x="16" y="178" width="56" height="25" /></group>
+		<param name="value" value="award_12" /><group ref="award"><bounds x="16" y="206" width="56" height="25" /></group>
+		<param name="value" value="award_6" /><group ref="award"><bounds x="16" y="234" width="56" height="25" /></group>
+		<param name="value" value="award_3" /><group ref="award"><bounds x="16" y="262" width="56" height="25" /></group>
+		<param name="value" value="award_45" /><group ref="award"><bounds x="278" y="94" width="56" height="25" /></group>
+		<param name="value" value="award_25" /><group ref="award"><bounds x="278" y="122" width="56" height="25" /></group>
+		<param name="value" value="award_36" /><group ref="award"><bounds x="278" y="150" width="56" height="25" /></group>
+		<param name="value" value="award_16" /><group ref="award"><bounds x="278" y="178" width="56" height="25" /></group>
+		<param name="value" value="award_8" /><group ref="award"><bounds x="278" y="206" width="56" height="25" /></group>
+		<param name="value" value="award_4" /><group ref="award"><bounds x="278" y="234" width="56" height="25" /></group>
+		<param name="value" value="award_2" /><group ref="award"><bounds x="278" y="262" width="56" height="25" /></group>
+		<param name="value" value="320" /><group ref="award"><bounds x="16" y="291" width="56" height="23" /></group>
+		<param name="value" value="180" /><group ref="award"><bounds x="16" y="316" width="56" height="23" /></group>
+		<param name="value" value="80" /><group ref="award"><bounds x="16" y="341" width="56" height="23" /></group>
+		<param name="value" value="40" /><group ref="award"><bounds x="16" y="366" width="56" height="23" /></group>
+		<param name="value" value="240" /><group ref="award"><bounds x="278" y="291" width="56" height="23" /></group>
+		<param name="value" value="120" /><group ref="award"><bounds x="278" y="316" width="56" height="23" /></group>
+		<param name="value" value="60" /><group ref="award"><bounds x="278" y="341" width="56" height="23" /></group>
+		<param name="value" value="30" /><group ref="award"><bounds x="278" y="366" width="56" height="23" /></group>
+
+		<element ref="gold"><bounds x="83" y="250" width="184" height="119" /></element>
+		<element ref="red"><bounds x="87" y="254" width="176" height="111" /></element>
+		<element ref="blue"><bounds x="92" y="260" width="166" height="99" /></element>
+		<repeat count="3">
+			<param name="x" start="97" increment="55" />
+			<element ref="four"><bounds x="~x~" y="274" width="47" height="31" /></element>
+			<element ref="100"><bounds x="~x~" y="312" width="47" height="20" /></element>
+		</repeat>
+		<element ref="button_gold"><bounds x="43" y="400" width="22" height="22" /></element>
+		<element ref="button_red"><bounds x="117" y="400" width="22" height="22" /></element>
+		<element ref="button_gold"><bounds x="167" y="400" width="22" height="22" /></element>
+		<element ref="button_red"><bounds x="216" y="400" width="22" height="22" /></element>
+		<element ref="button_gold"><bounds x="288" y="400" width="22" height="22" /></element>
+	</view>
+</mamelayout>

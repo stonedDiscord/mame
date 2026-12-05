@@ -11,7 +11,7 @@ Native-element Unimint Arena panel artwork.
   <element name="red"><rect><color red="0.78" green="0.035" blue="0.02" /></rect></element>
   <element name="blue"><rect><color red="0.02" green="0.12" blue="0.52" /></rect></element>
   <element name="window"><rect><color red="0.018" green="0.012" blue="0.018" /></rect></element>
-  <element name="title"><text string="ARENA"><color red="0.24" green="0.62" blue="1.0" /></text></element>
+  <element name="title" defstate="0"><text state="0" string="ARENA"><color red="0.12" green="0.28" blue="0.45" /></text><text state="1" string="ARENA"><color red="0.24" green="0.62" blue="1.0" /></text></element>
   <element name="brand"><text string="LÖWEN"><color red="1.0" green="0.14" blue="0.035" /></text></element>
   <element name="reeltext"><text string="120   20   25"><color red="1.0" green="0.55" blue="0.08" /></text></element>
   <element name="smalltext"><text string="ARENA-AUSSPIELUNG"><color red="1.0" green="0.15" blue="0.035" /></text></element>
@@ -88,12 +88,13 @@ Native-element Unimint Arena panel artwork.
     <element ref="blue"><bounds left="535" top="48" right="723" bottom="104" /></element>
     <element ref="red"><bounds left="238" top="52" right="530" bottom="105" /></element>
     <element ref="window"><bounds left="242" top="56" right="526" bottom="101" /></element>
+    <screen tag="screen"><bounds x="252" y="67.5" width="264" height="22" /></screen>
     <element ref="t0"><bounds left="254" top="38" right="350" bottom="52" /></element>
     <element ref="brand"><bounds left="365" top="35" right="417" bottom="53" /></element>
     <element ref="t1"><bounds left="424" top="38" right="512" bottom="52" /></element>
     <element ref="gold"><bounds left="215" top="120" right="553" bottom="197" /></element>
     <element ref="outer"><bounds left="222" top="126" right="546" bottom="191" /></element>
-    <element ref="title"><bounds left="230" top="129" right="538" bottom="187" /></element>
+    <element name="out17" ref="title"><bounds left="230" top="129" right="538" bottom="187" /></element>
     <element ref="gold"><bounds left="36" top="205" right="186" bottom="274" /></element>
     <element ref="red"><bounds left="40" top="209" right="182" bottom="270" /></element>
     <element ref="v0"><bounds left="56" top="217" right="166" bottom="260" /></element>
@@ -106,113 +107,39 @@ Native-element Unimint Arena panel artwork.
     <element ref="gold"><bounds left="36" top="290" right="186" bottom="352" /></element>
     <element ref="red"><bounds left="41" top="295" right="181" bottom="347" /></element>
     <element ref="v0"><bounds left="56" top="298" right="158" bottom="335" /></element>
-    <element name="out0" ref="lamp_red"><bounds left="46" top="337" right="56" bottom="347" /></element>
-    <element name="out1" ref="lamp_red"><bounds left="63" top="337" right="73" bottom="347" /></element>
-    <element name="out2" ref="lamp_red"><bounds left="80" top="337" right="90" bottom="347" /></element>
-    <element name="out3" ref="lamp_red"><bounds left="97" top="337" right="107" bottom="347" /></element>
-    <element name="out4" ref="lamp_red"><bounds left="114" top="337" right="124" bottom="347" /></element>
-    <element name="out5" ref="lamp_red"><bounds left="131" top="337" right="141" bottom="347" /></element>
-    <element name="out6" ref="lamp_red"><bounds left="148" top="337" right="158" bottom="347" /></element>
-    <element name="out7" ref="lamp_red"><bounds left="165" top="337" right="175" bottom="347" /></element>
+    <element name="out88" ref="lamp_red"><bounds left="97" top="337" right="107" bottom="347" /></element>
     <element ref="gold"><bounds left="36" top="365" right="186" bottom="427" /></element>
     <element ref="red"><bounds left="41" top="370" right="181" bottom="422" /></element>
     <element ref="v1"><bounds left="56" top="373" right="158" bottom="410" /></element>
-    <element name="out8" ref="lamp_red"><bounds left="46" top="412" right="56" bottom="422" /></element>
-    <element name="out9" ref="lamp_red"><bounds left="63" top="412" right="73" bottom="422" /></element>
-    <element name="out10" ref="lamp_red"><bounds left="80" top="412" right="90" bottom="422" /></element>
-    <element name="out11" ref="lamp_red"><bounds left="97" top="412" right="107" bottom="422" /></element>
-    <element name="out12" ref="lamp_red"><bounds left="114" top="412" right="124" bottom="422" /></element>
-    <element name="out13" ref="lamp_red"><bounds left="131" top="412" right="141" bottom="422" /></element>
-    <element name="out14" ref="lamp_red"><bounds left="148" top="412" right="158" bottom="422" /></element>
-    <element name="out15" ref="lamp_red"><bounds left="165" top="412" right="175" bottom="422" /></element>
+    <element name="out89" ref="lamp_red"><bounds left="97" top="412" right="107" bottom="422" /></element>
     <element ref="gold"><bounds left="36" top="440" right="186" bottom="502" /></element>
     <element ref="red"><bounds left="41" top="445" right="181" bottom="497" /></element>
-    <element ref="v3"><bounds left="56" top="448" right="158" bottom="485" /></element>
-    <element name="out16" ref="lamp_red"><bounds left="46" top="487" right="56" bottom="497" /></element>
-    <element name="out17" ref="lamp_red"><bounds left="63" top="487" right="73" bottom="497" /></element>
-    <element name="out18" ref="lamp_red"><bounds left="80" top="487" right="90" bottom="497" /></element>
-    <element name="out19" ref="lamp_red"><bounds left="97" top="487" right="107" bottom="497" /></element>
-    <element name="out20" ref="lamp_red"><bounds left="114" top="487" right="124" bottom="497" /></element>
-    <element name="out21" ref="lamp_red"><bounds left="131" top="487" right="141" bottom="497" /></element>
-    <element name="out22" ref="lamp_red"><bounds left="148" top="487" right="158" bottom="497" /></element>
-    <element name="out23" ref="lamp_red"><bounds left="165" top="487" right="175" bottom="497" /></element>
+    <element ref="v2"><bounds left="56" top="448" right="158" bottom="485" /></element>
+    <element name="out90" ref="lamp_red"><bounds left="97" top="487" right="107" bottom="497" /></element>
     <element ref="gold"><bounds left="36" top="515" right="186" bottom="577" /></element>
     <element ref="red"><bounds left="41" top="520" right="181" bottom="572" /></element>
     <element ref="v6"><bounds left="56" top="523" right="158" bottom="560" /></element>
-    <element name="out24" ref="lamp_red"><bounds left="46" top="562" right="56" bottom="572" /></element>
-    <element name="out25" ref="lamp_red"><bounds left="63" top="562" right="73" bottom="572" /></element>
-    <element name="out26" ref="lamp_red"><bounds left="80" top="562" right="90" bottom="572" /></element>
-    <element name="out27" ref="lamp_red"><bounds left="97" top="562" right="107" bottom="572" /></element>
-    <element name="out28" ref="lamp_red"><bounds left="114" top="562" right="124" bottom="572" /></element>
-    <element name="out29" ref="lamp_red"><bounds left="131" top="562" right="141" bottom="572" /></element>
-    <element name="out30" ref="lamp_red"><bounds left="148" top="562" right="158" bottom="572" /></element>
-    <element name="out31" ref="lamp_red"><bounds left="165" top="562" right="175" bottom="572" /></element>
     <element ref="gold"><bounds left="36" top="590" right="186" bottom="652" /></element>
     <element ref="red"><bounds left="41" top="595" right="181" bottom="647" /></element>
     <element ref="v8"><bounds left="56" top="598" right="158" bottom="635" /></element>
-    <element name="out32" ref="lamp_red"><bounds left="46" top="637" right="56" bottom="647" /></element>
-    <element name="out33" ref="lamp_red"><bounds left="63" top="637" right="73" bottom="647" /></element>
-    <element name="out34" ref="lamp_red"><bounds left="80" top="637" right="90" bottom="647" /></element>
-    <element name="out35" ref="lamp_red"><bounds left="97" top="637" right="107" bottom="647" /></element>
-    <element name="out36" ref="lamp_red"><bounds left="114" top="637" right="124" bottom="647" /></element>
-    <element name="out37" ref="lamp_red"><bounds left="131" top="637" right="141" bottom="647" /></element>
-    <element name="out38" ref="lamp_red"><bounds left="148" top="637" right="158" bottom="647" /></element>
-    <element name="out39" ref="lamp_red"><bounds left="165" top="637" right="175" bottom="647" /></element>
     <element ref="gold"><bounds left="582" top="290" right="732" bottom="352" /></element>
     <element ref="red"><bounds left="587" top="295" right="727" bottom="347" /></element>
     <element ref="v0"><bounds left="602" top="298" right="704" bottom="335" /></element>
-    <element name="out64" ref="lamp_red"><bounds left="592" top="337" right="602" bottom="347" /></element>
-    <element name="out65" ref="lamp_red"><bounds left="609" top="337" right="619" bottom="347" /></element>
-    <element name="out66" ref="lamp_red"><bounds left="626" top="337" right="636" bottom="347" /></element>
-    <element name="out67" ref="lamp_red"><bounds left="643" top="337" right="653" bottom="347" /></element>
-    <element name="out68" ref="lamp_red"><bounds left="660" top="337" right="670" bottom="347" /></element>
-    <element name="out69" ref="lamp_red"><bounds left="677" top="337" right="687" bottom="347" /></element>
-    <element name="out70" ref="lamp_red"><bounds left="694" top="337" right="704" bottom="347" /></element>
-    <element name="out71" ref="lamp_red"><bounds left="711" top="337" right="721" bottom="347" /></element>
+    <element name="out104" ref="lamp_red"><bounds left="643" top="337" right="653" bottom="347" /></element>
     <element ref="gold"><bounds left="582" top="365" right="732" bottom="427" /></element>
     <element ref="red"><bounds left="587" top="370" right="727" bottom="422" /></element>
-    <element ref="v11"><bounds left="602" top="373" right="704" bottom="410" /></element>
-    <element name="out72" ref="lamp_red"><bounds left="592" top="412" right="602" bottom="422" /></element>
-    <element name="out73" ref="lamp_red"><bounds left="609" top="412" right="619" bottom="422" /></element>
-    <element name="out74" ref="lamp_red"><bounds left="626" top="412" right="636" bottom="422" /></element>
-    <element name="out75" ref="lamp_red"><bounds left="643" top="412" right="653" bottom="422" /></element>
-    <element name="out76" ref="lamp_red"><bounds left="660" top="412" right="670" bottom="422" /></element>
-    <element name="out77" ref="lamp_red"><bounds left="677" top="412" right="687" bottom="422" /></element>
-    <element name="out78" ref="lamp_red"><bounds left="694" top="412" right="704" bottom="422" /></element>
-    <element name="out79" ref="lamp_red"><bounds left="711" top="412" right="721" bottom="422" /></element>
+    <element ref="v1"><bounds left="602" top="373" right="704" bottom="410" /></element>
+    <element name="out105" ref="lamp_red"><bounds left="643" top="412" right="653" bottom="422" /></element>
     <element ref="gold"><bounds left="582" top="440" right="732" bottom="502" /></element>
     <element ref="red"><bounds left="587" top="445" right="727" bottom="497" /></element>
-    <element ref="v14"><bounds left="602" top="448" right="704" bottom="485" /></element>
-    <element name="out80" ref="lamp_red"><bounds left="592" top="487" right="602" bottom="497" /></element>
-    <element name="out81" ref="lamp_red"><bounds left="609" top="487" right="619" bottom="497" /></element>
-    <element name="out82" ref="lamp_red"><bounds left="626" top="487" right="636" bottom="497" /></element>
-    <element name="out83" ref="lamp_red"><bounds left="643" top="487" right="653" bottom="497" /></element>
-    <element name="out84" ref="lamp_red"><bounds left="660" top="487" right="670" bottom="497" /></element>
-    <element name="out85" ref="lamp_red"><bounds left="677" top="487" right="687" bottom="497" /></element>
-    <element name="out86" ref="lamp_red"><bounds left="694" top="487" right="704" bottom="497" /></element>
-    <element name="out87" ref="lamp_red"><bounds left="711" top="487" right="721" bottom="497" /></element>
+    <element ref="v2"><bounds left="602" top="448" right="704" bottom="485" /></element>
+    <element name="out106" ref="lamp_red"><bounds left="643" top="487" right="653" bottom="497" /></element>
     <element ref="gold"><bounds left="582" top="515" right="732" bottom="577" /></element>
     <element ref="red"><bounds left="587" top="520" right="727" bottom="572" /></element>
     <element ref="v17"><bounds left="602" top="523" right="704" bottom="560" /></element>
-    <element name="out88" ref="lamp_red"><bounds left="592" top="562" right="602" bottom="572" /></element>
-    <element name="out89" ref="lamp_red"><bounds left="609" top="562" right="619" bottom="572" /></element>
-    <element name="out90" ref="lamp_red"><bounds left="626" top="562" right="636" bottom="572" /></element>
-    <element name="out91" ref="lamp_red"><bounds left="643" top="562" right="653" bottom="572" /></element>
-    <element name="out92" ref="lamp_red"><bounds left="660" top="562" right="670" bottom="572" /></element>
-    <element name="out93" ref="lamp_red"><bounds left="677" top="562" right="687" bottom="572" /></element>
-    <element name="out94" ref="lamp_red"><bounds left="694" top="562" right="704" bottom="572" /></element>
-    <element name="out95" ref="lamp_red"><bounds left="711" top="562" right="721" bottom="572" /></element>
     <element ref="gold"><bounds left="582" top="590" right="732" bottom="652" /></element>
     <element ref="red"><bounds left="587" top="595" right="727" bottom="647" /></element>
     <element ref="v19"><bounds left="602" top="598" right="704" bottom="635" /></element>
-    <element name="out96" ref="lamp_red"><bounds left="592" top="637" right="602" bottom="647" /></element>
-    <element name="out97" ref="lamp_red"><bounds left="609" top="637" right="619" bottom="647" /></element>
-    <element name="out98" ref="lamp_red"><bounds left="626" top="637" right="636" bottom="647" /></element>
-    <element name="out99" ref="lamp_red"><bounds left="643" top="637" right="653" bottom="647" /></element>
-    <element name="out100" ref="lamp_red"><bounds left="660" top="637" right="670" bottom="647" /></element>
-    <element name="out101" ref="lamp_red"><bounds left="677" top="637" right="687" bottom="647" /></element>
-    <element name="out102" ref="lamp_red"><bounds left="694" top="637" right="704" bottom="647" /></element>
-    <element name="out103" ref="lamp_red"><bounds left="711" top="637" right="721" bottom="647" /></element>
     <element ref="gold"><bounds left="204" top="282" right="564" bottom="642" /></element>
     <element ref="window"><bounds left="212" top="291" right="320" bottom="634" /></element>
     <element ref="window"><bounds left="328" top="291" right="436" bottom="634" /></element>
@@ -225,50 +152,30 @@ Native-element Unimint Arena panel artwork.
 <element ref="s1"><bounds left="460" top="405" right="535" bottom="450" /></element>
 <element ref="s2"><bounds left="460" top="470" right="535" bottom="515" /></element>
 <element ref="s3"><bounds left="460" top="535" right="535" bottom="580" /></element>
-    <element name="out40" ref="lamp_yellow"><bounds left="218" top="650" right="230" bottom="662" /></element>
-    <element name="out41" ref="lamp_yellow"><bounds left="238" top="650" right="250" bottom="662" /></element>
-    <element name="out42" ref="lamp_yellow"><bounds left="258" top="650" right="270" bottom="662" /></element>
-    <element name="out43" ref="lamp_yellow"><bounds left="278" top="650" right="290" bottom="662" /></element>
-    <element name="out44" ref="lamp_yellow"><bounds left="298" top="650" right="310" bottom="662" /></element>
-    <element name="out45" ref="lamp_yellow"><bounds left="318" top="650" right="330" bottom="662" /></element>
-    <element name="out46" ref="lamp_yellow"><bounds left="338" top="650" right="350" bottom="662" /></element>
-    <element name="out47" ref="lamp_yellow"><bounds left="358" top="650" right="370" bottom="662" /></element>
-    <element name="out48" ref="lamp_yellow"><bounds left="378" top="650" right="390" bottom="662" /></element>
-    <element name="out49" ref="lamp_yellow"><bounds left="398" top="650" right="410" bottom="662" /></element>
-    <element name="out50" ref="lamp_yellow"><bounds left="418" top="650" right="430" bottom="662" /></element>
-    <element name="out51" ref="lamp_yellow"><bounds left="438" top="650" right="450" bottom="662" /></element>
-    <element name="out52" ref="lamp_yellow"><bounds left="458" top="650" right="470" bottom="662" /></element>
-    <element name="out53" ref="lamp_yellow"><bounds left="478" top="650" right="490" bottom="662" /></element>
-    <element name="out54" ref="lamp_yellow"><bounds left="498" top="650" right="510" bottom="662" /></element>
-    <element name="out55" ref="lamp_yellow"><bounds left="518" top="650" right="530" bottom="662" /></element>
+    <element name="out112" ref="lamp_yellow"><bounds left="218" top="650" right="230" bottom="662" /></element>
+    <element name="out113" ref="lamp_yellow"><bounds left="238" top="650" right="250" bottom="662" /></element>
+    <element name="out114" ref="lamp_yellow"><bounds left="258" top="650" right="270" bottom="662" /></element>
+    <element name="out115" ref="lamp_yellow"><bounds left="278" top="650" right="290" bottom="662" /></element>
+    <element name="out120" ref="lamp_yellow"><bounds left="458" top="650" right="470" bottom="662" /></element>
+    <element name="out121" ref="lamp_yellow"><bounds left="478" top="650" right="490" bottom="662" /></element>
+    <element name="out122" ref="lamp_yellow"><bounds left="498" top="650" right="510" bottom="662" /></element>
+    <element name="out123" ref="lamp_yellow"><bounds left="518" top="650" right="530" bottom="662" /></element>
     <element ref="red"><bounds left="132" top="675" right="636" bottom="730" /></element>
     <element ref="smalltext"><bounds left="160" top="686" right="610" bottom="718" /></element>
-    <element name="out104" ref="lamp_yellow"><bounds left="218" top="738" right="230" bottom="750" /></element>
-    <element name="out105" ref="lamp_yellow"><bounds left="238" top="738" right="250" bottom="750" /></element>
-    <element name="out106" ref="lamp_yellow"><bounds left="258" top="738" right="270" bottom="750" /></element>
-    <element name="out107" ref="lamp_yellow"><bounds left="278" top="738" right="290" bottom="750" /></element>
-    <element name="out108" ref="lamp_yellow"><bounds left="298" top="738" right="310" bottom="750" /></element>
-    <element name="out109" ref="lamp_yellow"><bounds left="318" top="738" right="330" bottom="750" /></element>
-    <element name="out110" ref="lamp_yellow"><bounds left="338" top="738" right="350" bottom="750" /></element>
-    <element name="out111" ref="lamp_yellow"><bounds left="358" top="738" right="370" bottom="750" /></element>
-    <element name="out112" ref="lamp_yellow"><bounds left="378" top="738" right="390" bottom="750" /></element>
-    <element name="out113" ref="lamp_yellow"><bounds left="398" top="738" right="410" bottom="750" /></element>
-    <element name="out114" ref="lamp_yellow"><bounds left="418" top="738" right="430" bottom="750" /></element>
-    <element name="out115" ref="lamp_yellow"><bounds left="438" top="738" right="450" bottom="750" /></element>
-    <element name="out116" ref="lamp_yellow"><bounds left="458" top="738" right="470" bottom="750" /></element>
-    <element name="out117" ref="lamp_yellow"><bounds left="478" top="738" right="490" bottom="750" /></element>
-    <element name="out118" ref="lamp_yellow"><bounds left="498" top="738" right="510" bottom="750" /></element>
-    <element name="out119" ref="lamp_yellow"><bounds left="518" top="738" right="530" bottom="750" /></element>
+    <element name="out60" ref="lamp_yellow"><bounds left="338" top="738" right="350" bottom="750" /></element>
+    <element name="out61" ref="lamp_yellow"><bounds left="358" top="738" right="370" bottom="750" /></element>
+    <element name="out62" ref="lamp_yellow"><bounds left="378" top="738" right="390" bottom="750" /></element>
+    <element name="out63" ref="lamp_yellow"><bounds left="398" top="738" right="410" bottom="750" /></element>
     <element ref="blue"><bounds left="40" top="762" right="190" bottom="850" /></element>
     <element ref="jackpotleft"><bounds left="45" top="766" right="185" bottom="780" /></element>
-    <element name="out40" ref="digit"><bounds left="52" top="785" right="90" bottom="824" /></element>
-    <element name="out41" ref="digit"><bounds left="94" top="785" right="132" bottom="824" /></element>
-    <element name="out42" ref="digit"><bounds left="136" top="785" right="174" bottom="824" /></element>
+    <element name="digit13" ref="digit"><bounds left="52" top="785" right="90" bottom="824" /></element>
+    <element name="digit14" ref="digit"><bounds left="94" top="785" right="132" bottom="824" /></element>
+    <element name="digit15" ref="digit"><bounds left="136" top="785" right="174" bottom="824" /></element>
     <element ref="blue"><bounds left="500" top="762" right="650" bottom="850" /></element>
     <element ref="jackpotright"><bounds left="505" top="766" right="645" bottom="780" /></element>
-    <element name="out104" ref="digit"><bounds left="512" top="785" right="550" bottom="824" /></element>
-    <element name="out105" ref="digit"><bounds left="554" top="785" right="592" bottom="824" /></element>
-    <element name="out106" ref="digit"><bounds left="596" top="785" right="634" bottom="824" /></element>
+    <element name="digit10" ref="digit"><bounds left="512" top="785" right="550" bottom="824" /></element>
+    <element name="digit11" ref="digit"><bounds left="554" top="785" right="592" bottom="824" /></element>
+    <element name="digit12" ref="digit"><bounds left="596" top="785" right="634" bottom="824" /></element>
     <element ref="gold"><bounds left="245" top="762" right="350" bottom="810" /></element>
     <element ref="v13"><bounds left="253" top="767" right="342" bottom="800" /></element>
     <element ref="gold"><bounds left="360" top="762" right="465" bottom="810" /></element>
@@ -282,16 +189,16 @@ Native-element Unimint Arena panel artwork.
     <element ref="gold"><bounds left="360" top="878" right="465" bottom="926" /></element>
     <element ref="v13"><bounds left="368" top="883" right="457" bottom="916" /></element>
     <element ref="blue"><bounds left="91" top="934" right="184" bottom="995" /></element>
-    <element ref="lamp_red"><bounds left="106" top="940" right="156" bottom="990" /></element>
+    <element name="out5" ref="lamp_red"><bounds left="106" top="940" right="156" bottom="990" /></element>
     <element ref="t6"><bounds left="94" top="914" right="168" bottom="932" /></element>
     <element ref="blue"><bounds left="253" top="934" right="346" bottom="995" /></element>
-    <element ref="lamp_red"><bounds left="268" top="940" right="318" bottom="990" /></element>
+    <element name="out6" ref="lamp_red"><bounds left="268" top="940" right="318" bottom="990" /></element>
     <element ref="t4"><bounds left="256" top="914" right="330" bottom="932" /></element>
     <element ref="blue"><bounds left="401" top="934" right="494" bottom="995" /></element>
-    <element ref="lamp_red"><bounds left="416" top="940" right="466" bottom="990" /></element>
+    <element name="out2" ref="lamp_red"><bounds left="416" top="940" right="466" bottom="990" /></element>
     <element ref="t5"><bounds left="404" top="914" right="478" bottom="932" /></element>
     <element ref="blue"><bounds left="563" top="934" right="656" bottom="995" /></element>
-    <element ref="lamp_red"><bounds left="578" top="940" right="628" bottom="990" /></element>
+    <element name="out4" ref="lamp_red"><bounds left="578" top="940" right="628" bottom="990" /></element>
     <element ref="t6"><bounds left="566" top="914" right="640" bottom="932" /></element>
   </view>
 </mamelayout>
