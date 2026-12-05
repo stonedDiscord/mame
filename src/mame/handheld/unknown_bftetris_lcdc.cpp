@@ -22,11 +22,11 @@ u32 bftetris_lcdc_device::render_to_bitmap(screen_device &screen, bitmap_rgb32 &
 		if (m_sleep)
 			return 0;
 
-		for (int y = cliprect.min_x; y <= cliprect.max_y; y++)
+		for (int y = cliprect.top(); y <= cliprect.bottom(); y++)
 		{
-			u32* dst = &bitmap.pix(y);
+			u32 *const dst = &bitmap.pix(y);
 
-			for (int x = cliprect.min_x; x <= cliprect.max_x; x++)
+			for (int x = cliprect.left(); x <= cliprect.right(); x++)
 			{
 				int count = (y * 0x200) + x;
 
@@ -327,7 +327,7 @@ void bftetris_lcdc_device::lcdc_data_w(u16 data)
 
 void bftetris_lcdc_device::device_start()
 {
-	std::fill(std::begin(m_displaybuffer), std::end(m_displaybuffer), 0);
+	m_displaybuffer = make_unique_clear<u16 []>(512 * 256);
 	m_posx = 0;
 	m_posy = 0;
 	m_posminx = 0;
@@ -339,7 +339,7 @@ void bftetris_lcdc_device::device_start()
 	m_displayon = 0;
 	m_sleep = 1;
 
-	save_item(NAME(m_displaybuffer));
+	save_pointer(NAME(m_displaybuffer), 512 * 256);
 	save_item(NAME(m_posx));
 	save_item(NAME(m_posy));
 	save_item(NAME(m_posminx));

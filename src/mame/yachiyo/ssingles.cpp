@@ -35,6 +35,9 @@
 #include "screen.h"
 #include "speaker.h"
 
+#include <bit>
+
+
 namespace {
 
 static constexpr uint8_t NUM_PENS = 4 * 8;
@@ -160,7 +163,7 @@ void ssingles_state::c001_w(uint8_t data)
 ioport_value ssingles_state::controls_r()
 {
 	// multiplexed
-	return count_leading_zeros_32(m_extra->read() & 0x7f) - 25;
+	return std::countl_zero(u8(m_extra->read() & 0x7f)) - 1;
 }
 
 void ssingles_state::ssingles_map(address_map &map)
@@ -272,7 +275,7 @@ void ssingles_state::ssingles(machine_config &config)
 	m_maincpu->set_addrmap(AS_IO, &ssingles_state::ssingles_io_map);
 
 	// video hardware
-	SCREEN(config, m_screen, SCREEN_TYPE_RASTER);
+	SCREEN(config, m_screen);
 	m_screen->set_raw(14_MHz_XTAL / 2, 424, 0, 288, 256, 0, 224); // from CRTC
 	m_screen->set_screen_update("crtc", FUNC(mc6845_device::screen_update));
 

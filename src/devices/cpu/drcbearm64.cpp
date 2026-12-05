@@ -123,6 +123,7 @@ TODO:
 
 #include "asmjit/asmjit/a64.h"
 
+#include <bit>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -286,14 +287,14 @@ inline bool is_valid_immediate_mask(uint64_t val, size_t bytes)
 	}
 
 	// check if set bits are contiguous
-	const auto lz = count_leading_zeros_64(val & make_bitmask<uint64_t>(width));
+	const auto lz = std::countl_zero(val & make_bitmask<uint64_t>(width));
 	const uint64_t invleftaligned = ~(val << lz);
 	if (!(invleftaligned & (invleftaligned + 1)))
 		return true;
 
 	// what about unset bits?
 	val = ~val;
-	const auto ls = count_leading_zeros_64(val & make_bitmask<uint64_t>(width));
+	const auto ls = std::countl_zero(val & make_bitmask<uint64_t>(width));
 	const uint64_t inv2leftaligned = ~(val << ls);
 	return !(inv2leftaligned & (inv2leftaligned + 1));
 }
@@ -431,13 +432,16 @@ inline void get_carry(a64::Assembler &a, const a64::Gp &reg, bool inverted = fal
 class drcbe_arm64 : public drcbe_interface
 {
 public:
-	drcbe_arm64(drcuml_state &drcuml, device_t &device, drc_cache &cache, uint32_t flags, int modes, int addrbits, int ignorebits);
+	drcbe_arm64(drcuml_state &drcuml, device_t &device, drc_cache &cache, uint32_t flags, int modes, int addrbits, int ignorebits, uint32_t max_sequence_length);
 	virtual ~drcbe_arm64();
 
 	virtual void reset() override;
 	virtual int execute(uml::code_handle &entry) override;
 	virtual void generate(drcuml_block &block, const uml::instruction *instlist, uint32_t numinst) override;
 	virtual bool hash_exists(uint32_t mode, uint32_t pc) const noexcept override;
+	virtual void hash_invalidate_range(uint32_t pcstart, uint32_t pcend) noexcept override;
+	virtual hash_codeptr hash_get_codeptr(uint32_t mode, uint32_t pc) const noexcept override;
+	virtual bool hash_set_codeptr(uint32_t mode, uint32_t pc, hash_codeptr code) noexcept override;
 	virtual void get_info(drcbe_info &info) const noexcept override;
 	virtual bool logging() const noexcept override { return false; }
 
@@ -602,6 +606,7 @@ private:
 	void op_fcmp(a64::Assembler &a, const uml::instruction &inst);
 	void op_fcopyi(a64::Assembler &a, const uml::instruction &inst);
 	void op_icopyf(a64::Assembler &a, const uml::instruction &inst);
+	void op_frecip(a64::Assembler &a, const uml::instruction &inst);
 
 	template <a64::Inst::Id Opcode> void op_float_alu(a64::Assembler &a, const uml::instruction &inst);
 	template <a64::Inst::Id Opcode> void op_float_alu2(a64::Assembler &a, const uml::instruction &inst);
@@ -774,7 +779,7 @@ inline void drcbe_arm64::generate_one(a64::Assembler &a, const uml::instruction 
 	case uml::OP_FNEG:    op_float_alu2<a64::Inst::kIdFneg_v>(a, inst);     break; // FNEG    dst,src1
 	case uml::OP_FABS:    op_float_alu2<a64::Inst::kIdFabs_v>(a, inst);     break; // FABS    dst,src1
 	case uml::OP_FSQRT:   op_float_alu2<a64::Inst::kIdFsqrt_v>(a, inst);    break; // FSQRT   dst,src1
-	case uml::OP_FRECIP:  op_float_alu2<a64::Inst::kIdFrecpe_v>(a, inst);   break; // FRECIP  dst,src1
+	case uml::OP_FRECIP:  op_frecip(a, inst);                                break; // FRECIP  dst,src1
 	case uml::OP_FRSQRT:  op_float_alu2<a64::Inst::kIdFrsqrte_v>(a, inst);  break; // FRSQRT  dst,src1
 	case uml::OP_FCOPYI:  op_fcopyi(a, inst);                               break; // FCOPYI  dst,src
 	case uml::OP_ICOPYF:  op_icopyf(a, inst);                               break; // ICOPYF  dst,src
@@ -1066,7 +1071,7 @@ inline a64::Mem drcbe_arm64::emit_loadstore_address_setup(a64::Assembler &a, con
 		const a64::Gp indreg = TEMP_REG3.x();
 		if (indp.is_int_register())
 			a.sxtw(indreg, indp.get_register_int(4));
-		else if ((util::endianness::native == util::endianness::big) && indp.is_cold_register())
+		else if ((std::endian::native == std::endian::big) && indp.is_cold_register())
 			emit_ldrsw_mem(a, indreg, reinterpret_cast<uint8_t *>(indp.memory()) + 4);
 		else
 			emit_ldrsw_mem(a, indreg, indp.memory());
@@ -1271,7 +1276,7 @@ void drcbe_arm64::mov_reg_param(a64::Assembler &a, uint32_t regsize, const a64::
 	}
 	else if (src.is_memory())
 	{
-		if ((util::endianness::native == util::endianness::big) && (regsize == 4) && src.is_cold_register())
+		if ((std::endian::native == std::endian::big) && (regsize == 4) && src.is_cold_register())
 			emit_ldr_mem(a, dstreg, reinterpret_cast<uint8_t *>(src.memory()) + 4);
 		else
 			emit_ldr_mem(a, dstreg, src.memory());
@@ -1370,7 +1375,7 @@ void drcbe_arm64::mov_mem_param(a64::Assembler &a, uint32_t regsize, void *dst, 
 	}
 	else if (src.is_memory())
 	{
-		if ((util::endianness::native == util::endianness::big) && (regsize == 4) && src.is_cold_register())
+		if ((std::endian::native == std::endian::big) && (regsize == 4) && src.is_cold_register())
 			emit_ldr_mem(a, scratch, reinterpret_cast<uint8_t *>(src.memory()) + 4);
 		else
 			emit_ldr_mem(a, scratch, src.memory());
@@ -1553,9 +1558,17 @@ inline void drcbe_arm64::calculate_carry_shift_right_imm(a64::Assembler &a, cons
 		store_carry_reg(a, reg, shift - 1);
 }
 
-drcbe_arm64::drcbe_arm64(drcuml_state &drcuml, device_t &device, drc_cache &cache, uint32_t flags, int modes, int addrbits, int ignorebits)
+drcbe_arm64::drcbe_arm64(
+		drcuml_state &drcuml,
+		device_t &device,
+		drc_cache &cache,
+		uint32_t flags,
+		int modes,
+		int addrbits,
+		int ignorebits,
+		uint32_t max_sequence_length)
 	: drcbe_interface(drcuml, cache, device)
-	, m_hash(cache, modes, addrbits, ignorebits, std::align_val_t(1 << 12), std::align_val_t(1 << 12))
+	, m_hash(cache, modes, addrbits, ignorebits, max_sequence_length, std::align_val_t(1 << 12), std::align_val_t(1 << 12))
 	, m_map(cache, 0xaaaaaaaa5555)
 	, m_log_asmjit(nullptr)
 	, m_carry_state(carry_state::POISON)
@@ -1600,7 +1613,7 @@ drcbe_arm64::drcbe_arm64(drcuml_state &drcuml, device_t &device, drc_cache &cach
 			accessors.address_mask = m_space[space]->addrmask() & make_bitmask<offs_t>(accessors.specific.address_width) & ~make_bitmask<offs_t>(accessors.specific.native_mask_bits);
 			offs_t const shiftedmask = accessors.address_mask >> accessors.specific.low_bits;
 			offs_t const nomask = ~offs_t(0);
-			accessors.high_bits = 32 - count_leading_zeros_32(shiftedmask);
+			accessors.high_bits = std::bit_width(shiftedmask);
 			accessors.no_mask = nomask == accessors.address_mask;
 			accessors.mask_simple = !accessors.no_mask && is_valid_immediate_mask(accessors.address_mask, 4);
 			accessors.mask_high_bits = (shiftedmask & (shiftedmask + 1)) != 0;
@@ -1824,6 +1837,37 @@ bool drcbe_arm64::hash_exists(uint32_t mode, uint32_t pc) const noexcept
 	return m_hash.code_exists(mode, pc);
 }
 
+void drcbe_arm64::hash_invalidate_range(uint32_t pcstart, uint32_t pcend) noexcept
+{
+	m_hash.invalidate_range(pcstart, pcend);
+}
+
+drcbe_arm64::hash_codeptr drcbe_arm64::hash_get_codeptr(uint32_t mode, uint32_t pc) const noexcept
+{
+	if (m_hash.code_exists(mode, pc))
+		return hash_codeptr{ m_hash.get_codeptr(mode, pc), m_cache.flush_count() };
+	else
+		return hash_codeptr();
+}
+
+bool drcbe_arm64::hash_set_codeptr(uint32_t mode, uint32_t pc, hash_codeptr code) noexcept
+{
+	if (UNEXPECTED((m_cache.flush_count() != code.aux) || !m_cache.contains_transient_pointer(code.ptr)))
+	{
+		if (!code.ptr)
+			osd_printf_error("drcbe_arm64(%s): Attempt to connect %u:%x to null code pointer.\n", m_device.tag(), mode, pc);
+		else if (m_cache.flush_count() != code.aux)
+			osd_printf_error("drcbe_arm64(%s): Attempt to connect %u:%x to code pointer from previous generation.\n", m_device.tag(), mode, pc);
+		else
+			osd_printf_error("drcbe_arm64(%s): Attempt to connect %u:%x to code pointer outside transient cache.\n", m_device.tag(), mode, pc);
+		std::fflush(stdout);
+		std::fflush(stderr);
+		std::abort();
+	}
+
+	return m_hash.set_codeptr(mode, pc, code.ptr);
+}
+
 void drcbe_arm64::get_info(drcbe_info &info) const noexcept
 {
 	for (info.direct_iregs = 0; info.direct_iregs < REG_I_COUNT; info.direct_iregs++)
@@ -1859,7 +1903,7 @@ void drcbe_arm64::op_handle(a64::Assembler &a, const uml::instruction &inst)
 	m_carry_state = carry_state::POISON;
 
 	// make a label for documentation
-	Label handle = a.new_named_label(inst.param(0).handle().string());
+	Label handle = a.new_named_label(inst.param(0).handle().string().c_str());
 	a.bind(handle);
 
 	// emit a jump around the stack adjust in case code falls through here
@@ -3348,7 +3392,7 @@ void drcbe_arm64::op_sext(a64::Assembler &a, const uml::instruction &inst)
 		if (srcp.is_memory())
 		{
 			uintptr_t mem = uintptr_t(srcp.memory());
-			if (util::endianness::native == util::endianness::big)
+			if (std::endian::native == std::endian::big)
 				mem ^= (inst.size() - 1) & ~((1 << size) - 1);
 
 			if (size == SIZE_BYTE)
@@ -3570,8 +3614,8 @@ void drcbe_arm64::op_roland(a64::Assembler &a, const uml::instruction &inst)
 	if (maskp.is_immediate() && shiftp.is_immediate() && !maskp.is_immediate_value(util::make_bitmask<uint64_t>(instbits)))
 	{
 		// A mask of all 1s will be handled efficiently in the unoptimized path, so only optimize for the other cases if possible
-		const auto pop = population_count_64(maskp.immediate());
-		const auto lz = count_leading_zeros_64(maskp.immediate()) & (instbits - 1);
+		const auto pop = std::popcount(maskp.immediate());
+		const auto lz = std::countl_zero(maskp.immediate()) & (instbits - 1);
 		const auto invlamask = ~(maskp.immediate() << lz) & instmask;
 		const bool is_contiguous = (invlamask & (invlamask + 1)) == 0;
 		const auto s = shiftp.immediate() & (instbits - 1);
@@ -3678,8 +3722,8 @@ void drcbe_arm64::op_rolins(a64::Assembler &a, const uml::instruction &inst)
 	bool optimized = false;
 	if (maskp.is_immediate() && shiftp.is_immediate())
 	{
-		const auto pop = population_count_64(maskp.immediate());
-		const auto lz = count_leading_zeros_64(maskp.immediate()) & (instbits - 1);
+		const auto pop = std::popcount(maskp.immediate());
+		const auto lz = std::countl_zero(maskp.immediate()) & (instbits - 1);
 		const auto invlamask = ~(maskp.immediate() << lz) & util::make_bitmask<uint64_t>(instbits);
 		const bool is_right_aligned = (maskp.immediate() & (maskp.immediate() + 1)) == 0;
 		const bool is_contiguous = (invlamask & (invlamask + 1)) == 0;
@@ -3714,9 +3758,9 @@ void drcbe_arm64::op_rolins(a64::Assembler &a, const uml::instruction &inst)
 				// save some instructions by avoid mov to register by computing the ror and storing it into scratch directly
 				uint64_t result;
 				if (inst.size() == 4)
-					result = rotr_32(srcp.immediate(), rot);
+					result = std::rotr<uint32_t>(srcp.immediate(), rot);
 				else
-					result = rotr_64(srcp.immediate(), rot);
+					result = std::rotr<uint64_t>(srcp.immediate(), rot);
 
 				a.mov(scratch, result);
 				a.bfi(dst, scratch, lsb, pop);
@@ -3758,9 +3802,9 @@ void drcbe_arm64::op_rolins(a64::Assembler &a, const uml::instruction &inst)
 
 			uint64_t result;
 			if (inst.size() == 4)
-				result = rotl_32(srcp.immediate(), s) & maskp.immediate();
+				result = std::rotl<uint32_t>(srcp.immediate(), s) & maskp.immediate();
 			else
-				result = rotl_64(srcp.immediate(), s) & maskp.immediate();
+				result = std::rotl<uint64_t>(srcp.immediate(), s) & maskp.immediate();
 
 			if (result != 0)
 			{
@@ -5249,10 +5293,10 @@ void drcbe_arm64::op_fload(a64::Assembler &a, const uml::instruction &inst)
 	}
 	else
 	{
-		const a64::Gp indreg = TEMP_REG1.x();
+		const a64::Gp indreg = TEMP_REG2.x();
 		if (indp.is_int_register())
 			a.sxtw(indreg, indp.get_register_int(4));
-		else if ((util::endianness::native == util::endianness::big) && indp.is_cold_register())
+		else if ((std::endian::native == std::endian::big) && indp.is_cold_register())
 			emit_ldrsw_mem(a, indreg, reinterpret_cast<uint8_t *>(indp.memory()) + 4);
 		else
 			emit_ldrsw_mem(a, indreg, indp.memory());
@@ -5286,10 +5330,10 @@ void drcbe_arm64::op_fstore(a64::Assembler &a, const uml::instruction &inst)
 	}
 	else
 	{
-		const a64::Gp indreg = TEMP_REG1.x();
+		const a64::Gp indreg = TEMP_REG2.x();
 		if (indp.is_int_register())
 			a.sxtw(indreg, indp.get_register_int(4));
-		else if ((util::endianness::native == util::endianness::big) && indp.is_cold_register())
+		else if ((std::endian::native == std::endian::big) && indp.is_cold_register())
 			emit_ldrsw_mem(a, indreg, reinterpret_cast<uint8_t *>(indp.memory()) + 4);
 		else
 			emit_ldrsw_mem(a, indreg, indp.memory());
@@ -5679,6 +5723,32 @@ template <a64::Inst::Id Opcode> void drcbe_arm64::op_float_alu2(a64::Assembler &
 		mov_float_param_reg(a, inst.size(), dstp, dstreg);
 }
 
+void drcbe_arm64::op_frecip(a64::Assembler &a, const uml::instruction &inst)
+{
+	assert(inst.size() == 4 || inst.size() == 8);
+	assert_no_condition(inst);
+	assert_no_flags(inst);
+
+	be_parameter dstp(*this, inst.param(0), PTYPE_MF);
+	be_parameter srcp(*this, inst.param(1), PTYPE_MF);
+
+	const a64::Vec dstreg = dstp.select_register(TEMPF_REG2, inst.size());
+	const a64::Vec srcreg = srcp.select_register(TEMPF_REG1, inst.size());
+	const a64::Vec numerator = select_register(TEMPF_REG2, inst.size());
+
+	if (!srcp.is_float_register())
+		mov_float_reg_param(a, inst.size(), srcreg, srcp);
+
+	// Use division like the x64 and C backends.  The AArch64 hardware estimate
+	// is too imprecise for PowerPC fres and caused problems (e.g. Scud Race's
+	// camera matrix jumping around)
+	a.fmov(numerator, 1.0);
+	a.fdiv(dstreg, numerator, srcreg);
+
+	if (!dstp.is_float_register())
+		mov_float_param_reg(a, inst.size(), dstp, dstreg);
+}
+
 void drcbe_arm64::op_fcopyi(a64::Assembler &a, const uml::instruction &inst)
 {
 	assert(inst.size() == 4 || inst.size() == 8);
@@ -5723,9 +5793,10 @@ std::unique_ptr<drcbe_interface> make_drcbe_arm64(
 		uint32_t flags,
 		int modes,
 		int addrbits,
-		int ignorebits)
+		int ignorebits,
+		uint32_t max_sequence_length)
 {
-	return std::unique_ptr<drcbe_interface>(new drcbe_arm64(drcuml, device, cache, flags, modes, addrbits, ignorebits));
+	return std::unique_ptr<drcbe_interface>(new drcbe_arm64(drcuml, device, cache, flags, modes, addrbits, ignorebits, max_sequence_length));
 }
 
 } // namespace drc

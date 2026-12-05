@@ -58,7 +58,7 @@ public:
 		m_soundlatch(*this, "soundlatch")
 	{ }
 
-	void flkatck(machine_config &config) ATTR_COLD;
+	void flkatck(machine_config &config) ATTR_COLD ATTR_COLD;
 
 protected:
 	virtual void machine_start() override ATTR_COLD;
@@ -125,17 +125,13 @@ TILE_GET_INFO_MEMBER(flkatck_state::get_tile_info_a)
 	int const bit1 = (ctrl_5 >> 2) & 0x03;
 	int const bit2 = (ctrl_5 >> 4) & 0x03;
 	int const bit3 = (ctrl_5 >> 6) & 0x03;
-	int bank = ((attr >> (bit0 + 3)) & 0x01) |
-			((attr >> (bit1 + 2)) & 0x02) |
-			((attr >> (bit2 + 1)) & 0x04) |
-			((attr >> (bit3 + 0)) & 0x08);
-	int const mask = (ctrl_4 & 0xf0) >> 4;
+	int const mask = (ctrl_4 >> 4) & 0x0f;
+	int bank = bitswap<4>(attr, bit3 + 3, bit2 + 3, bit1 + 3, bit0 + 3);
 	bank = (bank & ~mask) | (ctrl_4 & mask);
 	bank = ((attr & 0x80) >> 7) | (bank << 1) | ((ctrl_3 & 0x01) << 5);
 
 	if ((attr == 0x0d) && (!ctrl_0) && (!ctrl_2))
-		bank = 0;   /*  this allows the game to print text
-		            in all banks selected by the k007121 */
+		bank = 0;   // this allows the game to print text in all banks selected by the k007121
 
 	tileinfo.set(0,
 			code + 256 * bank,
@@ -395,14 +391,14 @@ void flkatck_state::flkatck(machine_config &config)
 	KONAMI_007452_MATH(config, "k007452");
 
 	// video hardware
-	screen_device &screen(SCREEN(config, "screen", SCREEN_TYPE_RASTER));
+	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_raw(24_MHz_XTAL / 4, 384, 0, 280, 264, 16, 240);
 	screen.set_screen_update(FUNC(flkatck_state::screen_update));
 	screen.set_palette("palette");
 
 	PALETTE(config, "palette").set_format(palette_device::xBGR_555, 512).set_endianness(ENDIANNESS_LITTLE);
 
-	K007121(config, m_k007121, 0, gfx_flkatck, "palette", "screen");
+	K007121(config, m_k007121, gfx_flkatck, "palette", "screen");
 	m_k007121->set_sprite_offsets(40, 16);
 	m_k007121->set_irq_cb().set_inputline(m_maincpu, HD6309_IRQ_LINE);
 	m_k007121->set_flipscreen_cb().set(FUNC(flkatck_state::flipscreen_w));

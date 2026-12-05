@@ -56,6 +56,8 @@
 #include "screen.h"
 #include "softlist_dev.h"
 
+#include "endianness.h"
+
 #define LOG_DRQ         (1U << 1)
 #define LOG_HANDSHAKE   (1U << 2)
 #define LOG_VIDEO       (1U << 3)
@@ -169,13 +171,13 @@ private:
 void duodock_device::duodock_map(address_map &map)
 {
 	map(0x0010'0000, 0x001f'ffff).rw(FUNC(duodock_device::vram_r), FUNC(duodock_device::vram_w));
-	map(0x0000'0000, 0x0000'1fff).rw(m_pvia, FUNC(pseudovia_device::read), FUNC(pseudovia_device::write)).mirror(0x00e00000);
-	map(0x0000'2000, 0x0000'207f).rw(FUNC(duodock_device::scsi_r), FUNC(duodock_device::scsi_w)).mirror(0x00e00000);
-	map(0x0000'4000, 0x0000'5fff).rw(FUNC(duodock_device::handshake_r), FUNC(duodock_device::handshake_w)).mirror(0x00e00000);
-	map(0x0000'6000, 0x0000'7fff).rw(FUNC(duodock_device::handshake_r), FUNC(duodock_device::handshake_w)).mirror(0x00e00000);
-	map(0x0000'8000, 0x0000'9fff).rw(FUNC(duodock_device::scc_r), FUNC(duodock_device::scc_w)).mirror(0x00e00000);
-	map(0x0000'e000, 0x0000'e00f).w(FUNC(duodock_device::vdac_w)).mirror(0x00e00000);
-	map(0x000f'e000, 0x000f'e1ff).rw(FUNC(duodock_device::vidregs_r), FUNC(duodock_device::vidregs_w)).umask32(0xffff0000).mirror(0x00e00000);
+	map(0x0000'0000, 0x0000'1fff).mirror(0x00e0'0000).rw(m_pvia, FUNC(pseudovia_device::read), FUNC(pseudovia_device::write));
+	map(0x0000'2000, 0x0000'207f).mirror(0x00e0'0000).rw(FUNC(duodock_device::scsi_r), FUNC(duodock_device::scsi_w));
+	map(0x0000'4000, 0x0000'5fff).mirror(0x00e0'0000).rw(FUNC(duodock_device::handshake_r), FUNC(duodock_device::handshake_w));
+	map(0x0000'6000, 0x0000'7fff).mirror(0x00e0'0000).rw(FUNC(duodock_device::handshake_r), FUNC(duodock_device::handshake_w));
+	map(0x0000'8000, 0x0000'9fff).mirror(0x00e0'0000).rw(FUNC(duodock_device::scc_r), FUNC(duodock_device::scc_w));
+	map(0x0000'e000, 0x0000'e00f).mirror(0x00e0'0000).w(FUNC(duodock_device::vdac_w));
+	map(0x000f'e000, 0x000f'e1ff).mirror(0x00e0'0000).umask32(0xffff'0000).rw(FUNC(duodock_device::vidregs_r), FUNC(duodock_device::vidregs_w));
 }
 
 ROM_START( duodock )
@@ -217,7 +219,7 @@ void duodock_device::device_add_mconfig(machine_config &config)
 	m_pvia->writevideo_handler().set(FUNC(duodock_device::vidhandler_w));
 	m_pvia->irq_callback().set(FUNC(duodock_device::dock_irq_w));
 
-	ARIEL(config, m_ramdac, 0);
+	ARIEL(config, m_ramdac);
 
 	ICD2053B(config, m_clockgen, 15.6672_MHz_XTAL);
 	m_clockgen->clkout_changed().set(FUNC(duodock_device::pclock_w));
@@ -259,7 +261,7 @@ void duodock_device::device_add_mconfig(machine_config &config)
 	applefdintf_device::add_35_hd(config, m_floppy[0]);
 	applefdintf_device::add_35_nc(config, m_floppy[1]);
 
-	nubus_device &nubus(NUBUS(config, "nubus", 0));
+	nubus_device &nubus(NUBUS(config, "nubus"));
 	if (((nubus_slot_device *)owner())->get_nubus_bustag() != nullptr)
 	{
 		m_fulltag = string_format(":%s", ((nubus_slot_device *)owner())->get_nubus_bustag());
@@ -486,7 +488,7 @@ void duodock_device::recalc_crtc()
 	m_vtotal = (m_video_regs[VSC_VFP] + m_video_regs[VSC_VS] + m_video_regs[VSC_VBP] + m_video_regs[VSC_VA]);
 	LOGMASKED(LOG_VIDEO, "hres %d vres %d htotal %d vtotal %d pclock %d, %f Hz\n", m_hres, m_vres, m_htotal, m_vtotal, m_pclock, (double)((double)m_pclock / (double)(m_htotal*m_vtotal)));
 	rectangle visarea(0, m_hres - 1, 0, m_vres - 1);
-	m_screen->configure(m_htotal, m_vtotal, visarea, attotime::from_ticks(m_htotal * m_vtotal, m_pclock).as_attoseconds());
+	m_screen->configure(m_htotal, m_vtotal, visarea, attotime::from_ticks(m_htotal * m_vtotal, m_pclock));
 }
 
 void duodock_device::pclock_w(u32 new_clock)
@@ -806,4 +808,3 @@ void duodock_device::scsi_drq_w(int state)
 } // anonymous namespace
 
 DEFINE_DEVICE_TYPE_PRIVATE(DUODOCK_DUODOCK, device_nubus_card_interface, duodock_device, "duodock", "Duo Dock")
-

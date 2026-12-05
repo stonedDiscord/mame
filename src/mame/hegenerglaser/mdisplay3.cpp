@@ -14,7 +14,9 @@ TODO:
 #include "emu.h"
 #include "mdisplay3.h"
 
-#include "screen.h"
+#include "screen_svg.h"
+
+#include <bit>
 
 
 DEFINE_DEVICE_TYPE(MEPHISTO_DISPLAY_MODULE3, mephisto_display3_device, "mdisplay3", "Mephisto 6. Generation LCD Modul")
@@ -56,10 +58,9 @@ void mephisto_display3_device::device_add_mconfig(machine_config &config)
 	PWM_DISPLAY(config, m_lcd_pwm).set_size(2, 24);
 	m_lcd_pwm->output_x().set(FUNC(mephisto_display3_device::lcd_pwm_w));
 
-	screen_device &screen(SCREEN(config, "screen", SCREEN_TYPE_SVG));
+	screen_svg_device &screen(SCREEN_SVG(config, "screen"));
 	screen.set_refresh_hz(60);
 	screen.set_size(1920/5, 804/5);
-	screen.set_visarea_full();
 }
 
 
@@ -69,8 +70,6 @@ void mephisto_display3_device::device_add_mconfig(machine_config &config)
 
 void mephisto_display3_device::device_start()
 {
-	m_out_lcd.resolve();
-
 	// zerofill
 	m_clk = 0;
 	m_data = 0;
@@ -101,7 +100,7 @@ void mephisto_display3_device::update_lcd()
 	for (int i = 0; i < 2; i++)
 	{
 		// LCD common is analog (voltage level)
-		const u8 com = population_count_32(m_lcd_com >> (i * 2) & 3);
+		const u8 com = std::popcount(m_lcd_com >> (i * 2) & 3U);
 		const u32 data = (com == 0) ? lcd_segs : (com == 2) ? ~lcd_segs : 0;
 		m_lcd_pwm->write_row(i, data);
 	}

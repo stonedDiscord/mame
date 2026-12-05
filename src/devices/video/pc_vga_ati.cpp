@@ -1,5 +1,10 @@
 // license:BSD-3-Clause
 // copyright-holders:Barry Rodewald
+/*
+ * TODO:
+ * - Virtual Pool: non-functional display when specific driver is used, fails detection with mach64;
+ *
+ */
 
 #include "emu.h"
 #include "pc_vga_ati.h"
@@ -43,7 +48,7 @@ void ati_vga_device::device_start()
 
 void ati_vga_device::device_add_mconfig(machine_config &config)
 {
-	MACH8(config, "8514a", 0).set_vga_owner();
+	MACH8(config, "8514a").set_vga_owner();
 }
 
 // TODO: fails VBETEST (after UNIVBE load)

@@ -82,7 +82,7 @@ template<const uint8_t* Table> void mpu4mod2_machines_state::mod2_cheatchr_pal_f
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &mpu4mod2_machines_state::mpu4_memmap_characteriser);
 
-	MPU4_CHARACTERISER_PAL(config, m_characteriser, 0);
+	MPU4_CHARACTERISER_PAL(config, m_characteriser);
 	m_characteriser->set_cpu_tag("maincpu");
 	m_characteriser->set_allow_6809_cheat(true);
 	m_characteriser->set_lamp_table(Table);
@@ -96,7 +96,7 @@ template<uint8_t Fixed> void mpu4mod2_machines_state::mod2_bootleg_fixedret_f(ma
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &mpu4mod2_machines_state::mpu4_memmap_bootleg_characteriser);
 
-	MPU4_CHARACTERISER_BL(config, m_characteriser_bl, 0);
+	MPU4_CHARACTERISER_BL(config, m_characteriser_bl);
 	m_characteriser_bl->set_bl_fixed_return(Fixed);
 }
 
@@ -123,7 +123,7 @@ void mpu4mod2_machines_state::mod2_chr_blastbnk_f(machine_config &config)
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &mpu4mod2_machines_state::mpu4_memmap_bl_characteriser_blastbank);
 
-	MPU4_CHARACTERISER_BL_BLASTBANK(config, m_characteriser_blastbank, 0);
+	MPU4_CHARACTERISER_BL_BLASTBANK(config, m_characteriser_blastbank);
 }
 
 void mpu4mod2_machines_state::mod2_chr_copcash_f(machine_config &config)
@@ -132,7 +132,7 @@ void mpu4mod2_machines_state::mod2_chr_copcash_f(machine_config &config)
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &mpu4mod2_machines_state::mpu4_memmap_bl_characteriser_blastbank);
 
-	MPU4_CHARACTERISER_BL_BLASTBANK(config, m_characteriser_blastbank, 0);
+	MPU4_CHARACTERISER_BL_BLASTBANK(config, m_characteriser_blastbank);
 	m_characteriser_blastbank->set_retxor(0x03);
 }
 
@@ -676,22 +676,16 @@ ROM_END
 ROM_START( m4intcep )
 	ROM_REGION( 0x10000, "maincpu", 0 )
 	ROM_LOAD( "ints.p1", 0x0000, 0x010000, CRC(6c6b61ca) SHA1(521cf68b9086baffe739d2b12dd28a13afb84b80) )
-	ROM_REGION( 0x48, "characteriser:fakechr", 0 )
-	ROM_LOAD( "int.chr", 0x0000, 0x000048, CRC(5915f545) SHA1(f8490a74aefe2a27d8e59b13dbd5fa78b8ab2166) )
 ROM_END
 
 ROM_START( m4intcepa )
 	ROM_REGION( 0x10000, "maincpu", 0 )
 	ROM_LOAD( "intx.p1", 0x0000, 0x010000, CRC(6e435db6) SHA1(17114fe54c74a140e116bec5a027219f7f5a70d6) )
-	ROM_REGION( 0x48, "characteriser:fakechr", 0 )
-	ROM_LOAD( "int.chr", 0x0000, 0x000048, CRC(5915f545) SHA1(f8490a74aefe2a27d8e59b13dbd5fa78b8ab2166) )
 ROM_END
 
 ROM_START( m4intcepb )
 	ROM_REGION( 0x10000, "maincpu", 0 )
 	ROM_LOAD( "int11.bin", 0x0000, 0x010000, CRC(0beb156f) SHA1(9ac318a524c549df907a995e896cd90434634e72) )
-	ROM_REGION( 0x48, "characteriser:fakechr", 0 )
-	ROM_LOAD( "int.chr", 0x0000, 0x000048, CRC(5915f545) SHA1(f8490a74aefe2a27d8e59b13dbd5fa78b8ab2166) )
 ROM_END
 
 

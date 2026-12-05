@@ -51,7 +51,6 @@ igs011_device::igs011_device(const machine_config &mconfig, const char *tag, dev
 	, m_gfx(*this, DEVICE_SELF)
 	, m_gfx_hi(*this, "gfx_hi")
 	, m_host_space(*this, finder_base::DUMMY_TAG, -1, 16)
-	, m_restore_space_cb(*this)
 {
 }
 
@@ -130,23 +129,6 @@ int igs011_device::blitter_busy_r()
 
 u32 igs011_device::screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
 {
-#ifdef MAME_DEBUG
-	int layer_enable = -1;
-	if (machine().input().code_pressed(KEYCODE_Z))
-	{
-		int mask = 0;
-		if (machine().input().code_pressed(KEYCODE_Q))  mask |= 0x01;
-		if (machine().input().code_pressed(KEYCODE_W))  mask |= 0x02;
-		if (machine().input().code_pressed(KEYCODE_E))  mask |= 0x04;
-		if (machine().input().code_pressed(KEYCODE_R))  mask |= 0x08;
-		if (machine().input().code_pressed(KEYCODE_A))  mask |= 0x10;
-		if (machine().input().code_pressed(KEYCODE_S))  mask |= 0x20;
-		if (machine().input().code_pressed(KEYCODE_D))  mask |= 0x40;
-		if (machine().input().code_pressed(KEYCODE_F))  mask |= 0x80;
-		if (mask)   layer_enable &= mask;
-	}
-#endif
-
 	u16 const *const pri_ram = &m_priority_ram[(m_priority & 7) * 512/2];
 	u32 const hibpp_layers = std::min<u32>(4 - (m_blitter.depth & 0x07), std::size(m_layer_ram));
 
@@ -159,9 +141,9 @@ u32 igs011_device::screen_update(screen_device &screen, bitmap_ind16 &bitmap, co
 	}
 
 	u8 layerpix[8] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
-	for (int y = cliprect.min_y; y <= cliprect.max_y; y++)
+	for (int y = cliprect.top(); y <= cliprect.bottom(); y++)
 	{
-		for (int x = cliprect.min_x; x <= cliprect.max_x; x++)
+		for (int x = cliprect.left(); x <= cliprect.right(); x++)
 		{
 			int const scr_addr = (y << 9) | x;
 			int pri_addr = 0xff;
@@ -172,10 +154,7 @@ u32 igs011_device::screen_update(screen_device &screen, bitmap_ind16 &bitmap, co
 			{
 				layerpix[l] = m_layer_ram[i++][scr_addr];
 				if (layerpix[l] != 0xff)
-#ifdef MAME_DEBUG
-					if (BIT(layer_enable, l))
-#endif
-						pri_addr &= ~(1 << l);
+					pri_addr &= ~(1 << l);
 				++l;
 			}
 			while (std::size(m_layer_ram) > i)
@@ -183,31 +162,16 @@ u32 igs011_device::screen_update(screen_device &screen, bitmap_ind16 &bitmap, co
 				u8 const pixdata = m_layer_ram[i++][scr_addr];
 				layerpix[l] = pixdata & 0x0f;
 				if (layerpix[l] != 0x0f)
-				{
-#ifdef MAME_DEBUG
-					if (BIT(layer_enable, l))
-#endif
-						pri_addr &= ~(1 << l);
-				}
+					pri_addr &= ~(1 << l);
 				++l;
 				layerpix[l] = (pixdata >> 4) & 0x0f;
 				if (layerpix[l] != 0x0f)
-				{
-#ifdef MAME_DEBUG
-					if (BIT(layer_enable, l))
-#endif
-						pri_addr &= ~(1 << l);
-				}
+					pri_addr &= ~(1 << l);
 				++l;
 			}
 
 			u16 const pri = pri_ram[pri_addr] & 7;
-#ifdef MAME_DEBUG
-			if ((layer_enable != -1) && (pri_addr == 0xff))
-				bitmap.pix(y, x) = palette().black_pen();
-			else
-#endif
-				bitmap.pix(y, x) = layerpix[pri] | (pri << 8);
+			bitmap.pix(y, x) = layerpix[pri] | (pri << 8);
 		}
 	}
 	return 0;
@@ -512,8 +476,7 @@ u16 igs011_device::prot_r()
 
 void igs011_device::prot_addr_change_w(s32 data)
 {
-	if (m_prev_prot_addr != -1)
-		m_restore_space_cb(m_prot_addr);
+	m_prot_tap.remove();
 	if (data != -1)
 	{
 		m_prot_addr = (data << 4) ^ 0x8340;
@@ -532,18 +495,21 @@ void igs011_device::prot_addr_w(u16 data)
 
 void igs011_device::prot_mem_range_set()
 {
-	// Add protection memory range
-	m_host_space->install_write_handler(m_prot_addr + 0, m_prot_addr + 7, write8sm_delegate(*this, FUNC(igs011_device::prot_w)), 0xff00);
-	m_host_space->install_read_handler (m_prot_addr + 8, m_prot_addr + 9, read16smo_delegate(*this, FUNC(igs011_device::prot_r)));
+	// the protection takes over the bus at the programmed address, whatever is mapped there
+	m_prot_tap = m_host_space->install_write_tap(
+			m_prot_addr + 0, m_prot_addr + 7,
+			"igs011_prot_w",
+			[this] (offs_t offset, u16 &data, u16 mem_mask)
+			{
+				if (ACCESSING_BITS_8_15)
+					prot_w((offset - m_prot_addr) >> 1, data >> 8);
+			});
+	m_host_space->install_read_tap(
+			m_prot_addr + 8, m_prot_addr + 9,
+			"igs011_prot_r",
+			[this] (offs_t offset, u16 &data, u16 mem_mask)
+			{
+				data = prot_r();
+			},
+			&m_prot_tap);
 }
-/*
-u16 igs011_device::prot_fake_r(offs_t offset)
-{
-    switch (offset)
-    {
-        case 0: return m_prot;
-        case 1: return m_prot_swap;
-    }
-    return 0;
-}
-*/

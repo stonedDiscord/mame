@@ -175,7 +175,7 @@ void h_88_5_device::device_reset()
 
 void h_88_5_device::device_add_mconfig(machine_config &config)
 {
-	I8251(config, m_uart, 0);
+	I8251(config, m_uart);
 	m_uart->txd_handler().set([this] (bool state) { m_cassbit = state; });
 	m_uart->rts_handler().set(FUNC(h_88_5_device::uart_rts));
 	m_uart->txempty_handler().set(FUNC(h_88_5_device::uart_tx_empty));
@@ -206,4 +206,4 @@ void h_88_5_device::device_add_mconfig(machine_config &config)
 
 }
 
-DEFINE_DEVICE_TYPE_PRIVATE(H89BUS_H_88_5, device_h89bus_right_card_interface, h_88_5_device, "h89h_88_5", "Heath H-88-5 Cassette Interface Board");
+DEFINE_DEVICE_TYPE_PRIVATE(H89BUS_H_88_5, device_h89bus_right_card_interface, h_88_5_device, "h89h_88_5", "Heath H-88-5 Cassette Interface Board")

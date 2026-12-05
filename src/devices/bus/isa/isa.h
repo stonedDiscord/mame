@@ -103,6 +103,7 @@ protected:
 DECLARE_DEVICE_TYPE(ISA8_SLOT, isa8_slot_device)
 
 class device_isa8_card_interface;
+
 // ======================> isa8_device
 class isa8_device : public device_t,
 					public device_memory_interface
@@ -117,7 +118,7 @@ public:
 	};
 
 	// construction/destruction
-	isa8_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock);
+	isa8_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock = 0);
 
 	// inline configuration
 	template <typename T> void set_memspace(T &&tag, int spacenum) { m_memspace.set_tag(std::forward<T>(tag), spacenum); }
@@ -258,7 +259,10 @@ public:
 	virtual void dack_line_w(int line, int state);
 	virtual void eop_w(int state);
 
-	virtual void remap(int space_id, offs_t start, offs_t end) {}
+	// FIXME: convert to pure virtual
+	// clients are ought to subclass this function, not supposed to install at device_reset time
+	// (won't work on any chipset that remaps the chain at runtime such as PCI targets)
+	virtual void remap(int space_id, offs_t start, offs_t end) { }
 
 	// inline configuration
 	void set_isabus(device_t *isa_device) { m_isa_dev = isa_device; }
@@ -299,7 +303,7 @@ class isa16_device : public isa8_device
 {
 public:
 	// construction/destruction
-	isa16_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock);
+	isa16_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock = 0);
 
 	auto irq10_callback() { return m_out_irq10_cb.bind(); }
 	auto irq11_callback() { return m_out_irq11_cb.bind(); }

@@ -65,7 +65,26 @@ aha1742a_device::aha1742a_device(const machine_config &mconfig, const char *tag,
 
 void aha174x_device::device_start()
 {
+	set_isa_device();
 }
+
+void aha174x_device::device_reset()
+{
+	remap(AS_PROGRAM, 0, 0xfffff);
+	remap(AS_IO, 0, 0xffff);
+}
+
+void aha174x_device::remap(int space_id, offs_t start, offs_t end)
+{
+	if (space_id == AS_PROGRAM)
+	{
+		// TODO: unconfirmed
+		m_isa->install_rom(this, 0xdc000, 0xdffff, "bios");
+	}
+//  else if (space_id == AS_IO)
+//      m_isa->install_device(0x????, 0x????, *this, ...
+}
+
 
 
 void aha174x_device::hpc_map(address_map &map)
@@ -89,7 +108,7 @@ void aha1740_device::device_add_mconfig(machine_config &config)
 	m_busaic->hrst_callback().set_inputline(m_hpc, INPUT_LINE_RESET);
 	//m_busaic->srst_callback().set_inputline(m_hpc, hpc_device::EI_LINE);
 
-	I82355(config, "bmic", 0);
+	I82355(config, "bmic");
 	//bmic.lint_callback().set_inputline(m_hpc, hpc_device::I2_LINE);
 
 	IDT7201(config, m_fifo[0]);
@@ -117,7 +136,7 @@ void aha1742a_device::device_add_mconfig(machine_config &config)
 	m_busaic->hrst_callback().set_inputline(m_hpc, INPUT_LINE_RESET);
 	//m_busaic->srst_callback().set_inputline(m_hpc, hpc_device::EI_LINE);
 
-	I82355(config, "bmic", 0);
+	I82355(config, "bmic");
 	//bmic.lint_callback().set_inputline(m_hpc, hpc_device::I2_LINE);
 
 	IDT7201(config, m_fifo[0]);

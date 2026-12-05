@@ -15,6 +15,7 @@ TODO:
 - Mix-in wave engine output to AC'97 input;
 - wavetsr.com can't find a free IRQ for SB emulation under DOS;
 - Soundblaster, FM and MPU-401 are emulated by the 4dwave sound engine;
+\- winamp redbook audio uses Legacy DMA functions, just for metering (currently blanked) or more?
 - Support for 4DWAVE-NX (minor upgrade with extra TLB, scatter-gather and SPDIF interface)
 
 Notes:
@@ -57,7 +58,7 @@ void trident_4dwavedx_device::device_add_mconfig(machine_config &config)
 {
 	SPEAKER(config, "speaker", 2).front();
 
-	T4DWAVE_PCM(config, m_pcm, 0);
+	T4DWAVE_PCM(config, m_pcm);
 	m_pcm->datain_cb().set([this] (offs_t offset) {
 		address_space &dma_space = *get_pci_busmaster_space();
 		return dma_space.read_dword(offset);
