@@ -62,9 +62,6 @@ void jcm_eba11_device::rxd_w(int state)
 
 void jcm_eba11_device::device_start()
 {
-	m_motors.resolve();
-	m_interface_leds.resolve();
-	m_diagnostic_led.resolve();
 	save_item(NAME(m_dip_serial));
 }
 
