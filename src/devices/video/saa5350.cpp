@@ -43,10 +43,6 @@ void saa5350_device::device_config_complete()
 	if (!has_screen())
 		return;
 
-	// CLKO is twice the 6 MHz input. One non-interlaced field is 312 lines.
-	if (screen().refresh_attoseconds() == 0)
-		screen().set_raw(clock() * 2, 768, 198, 678, 312, 6, 306);
-
 	if (!screen().has_screen_update())
 		screen().set_screen_update(*this, FUNC(saa5350_device::screen_update));
 }
