@@ -107,7 +107,6 @@ void minid_state::machine_start()
 {
 	save_item(NAME(m_port1));
 	save_item(NAME(m_port3));
-	m_led.resolve();
 }
 
 void minid_state::machine_reset()
