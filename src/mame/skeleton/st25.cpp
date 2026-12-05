@@ -62,9 +62,11 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
 #include "machine/timekpr.h"
 #include "sound/okim6376.h"
 #include "video/hd44780.h"
+#include "video/pwm.h"
 
 #include "st25.lh"
 #include "arenau.lh"
+#include "cashcas.lh"
 
 #include "diserial.h"
 #include "emupal.h"
@@ -176,6 +178,10 @@ void nsm_bus_device::received_byte(u8 data)
 			reply = "\x06" "FM\n";
 		else if (command == ":MV1")
 			reply = "\x06MV1\n";
+		else if (command == ":MV2")
+			reply = "\x06MV2\n";
+		else if (command == ":MV3")
+			reply = "\x06MV3\n";
 		else if (command == ":MN1O")
 			reply = "\x06MN1O\n";
 		else if (command == ":Mn00")
@@ -206,12 +212,13 @@ public:
 		m_lcd(*this, "lcd"),
 		m_port16(*this, "PORT16"),
 		m_port17(*this, "PORT17"),
-		m_outputs(*this, "out%d", 0U)
+		m_lamps(*this, "lamps"),
+		m_digits(*this, "digits"),
+		m_outputs(*this, "out%d", 0U),
+		m_digit_outputs(*this, "digit%d", 0U)
 	{ }
 
 	void st25_1(machine_config &config) ATTR_COLD;
-	void arenau(machine_config &config) ATTR_COLD;
-	void cashcas(machine_config &config) ATTR_COLD;
 	void st25_2(machine_config &config) ATTR_COLD;
 	void st25_3(machine_config &config) ATTR_COLD;
 
@@ -233,8 +240,10 @@ private:
 	required_device<hd44780_device> m_lcd;
 	required_ioport m_port16;
 	required_ioport m_port17;
+	required_device<pwm_display_device> m_lamps;
+	required_device<pwm_display_device> m_digits;
 	output_finder<128> m_outputs;
-	u8 m_lamp_row = 0;
+	output_finder<16> m_digit_outputs;
 	u8 m_motor_outputs = 0;
 	u8 m_board_shift = 0;
 	u64 m_output_shift = 0;
@@ -255,6 +264,7 @@ private:
 	void service_strobe_w(u8 data);
 	void loadin_w(u8 data);
 	void loadout_w(u8 data);
+	void lamp_w(offs_t offset, u8 data);
 	void loadmot_w(u8 data);
 	HD44780_PIXEL_UPDATE(lcd_pixel_update);
 };
@@ -366,12 +376,28 @@ void st25_state::service_strobe_w(u8 data)
 
 void st25_state::loadout_w(u8 data)
 {
-	for (u8 bit = 0; bit < 8; bit++)
-	{
-		m_outputs[m_lamp_row * 8 + bit] = BIT(data, bit);
-		m_outputs[64 + m_lamp_row * 8 + bit] = BIT(data, bit);
-	}
-	m_lamp_row = (m_lamp_row + 1) & 7;
+	// I/O board 25.3, drawing 120791. Port 7 selects the columns on ST9G
+	// for both lamp matrices. Ports 6 (ST9H) and 10 (ST9L) drive their rows.
+	const u8 columns = ~u8(m_output_shift >> 16);
+	const u8 rows1 = m_output_shift >> 8;
+	const u8 rows2 = m_output_shift >> 40;
+	m_lamps->matrix(columns, rows1 | (u16(rows2) << 8));
+
+	// Port 7 also selects the common anodes on ST9E. Ports 8 and 9
+	// drive the segment cathodes on ST9F and ST9C, respectively.
+	const u8 segments1 = ~u8(m_output_shift >> 24);
+	const u8 segments2 = ~u8(m_output_shift >> 32);
+	m_digits->matrix_partial(0, 8, columns, segments1);
+	m_digits->matrix_partial(8, 8, columns, segments2);
+}
+
+void st25_state::lamp_w(offs_t offset, u8 data)
+{
+	const unsigned column = offset & 7;
+	const unsigned row = offset >> 6;
+
+	// Arena drawing 120833 numbers the lamps in each column from row 8 down to row 1.
+	m_outputs[(row / 8) * 64 + column * 8 + (row & 7)] = data != 0;
 }
 
 void st25_state::loadmot_w(u8 data)
@@ -444,7 +470,6 @@ void st25_state::machine_start()
 	save_item(NAME(m_service_clock));
 	save_item(NAME(m_topk));
 	save_item(NAME(m_botk));
-	save_item(NAME(m_lamp_row));
 	save_item(NAME(m_motor_outputs));
 	save_item(NAME(m_board_shift));
 	save_item(NAME(m_output_shift));
@@ -464,7 +489,16 @@ void st25_state::st25_1(machine_config &config)
 	m_maincpu->txd_handler<1>().set(FUNC(st25_state::board_data_w));
 	m_maincpu->sck_out_cb().set(FUNC(st25_state::service_clock_w));
 	m_maincpu->rxclk_out_cb().set(FUNC(st25_state::input_clock_w));
-	//m_maincpu->txd1_cb().set(FUNC(st25_state::txd1_w)); // Money
+
+	nsm_bus_device &nsm_bus(NSM_BUS(config, "nsm_bus", 0));
+	m_maincpu->txd_handler<1>().append(nsm_bus, FUNC(nsm_bus_device::rx_w));
+	nsm_bus.tx_handler().set(m_maincpu, FUNC(v25_device::rxd_w<1>));
+
+	PWM_DISPLAY(config, m_lamps).set_size(8, 16);
+	m_lamps->output_x().set(FUNC(st25_state::lamp_w));
+	PWM_DISPLAY(config, m_digits).set_size(16, 8);
+	m_digits->set_segmask(0xffff, 0xff);
+	m_digits->output_digit().set([this](offs_t offset, u64 data) { m_digit_outputs[offset] = data; });
 
 	RS232_PORT(config, m_rs232); // NSM DATAprint
 
@@ -494,21 +528,6 @@ void st25_state::st25_1(machine_config &config)
 	// Sound hardware
 	SPEAKER(config, "mono").front_center();
 	OKIM6376(config, m_oki, 64000).add_route(ALL_OUTPUTS, "mono", 0.8); // clock adjustable by a glued pot
-}
-
-void st25_state::arenau(machine_config &config)
-{
-	st25_1(config);
-	config.set_default_layout(layout_arenau);
-}
-
-void st25_state::cashcas(machine_config &config)
-{
-	st25_1(config);
-
-	nsm_bus_device &nsm_bus(NSM_BUS(config, "nsm_bus", 0));
-	m_maincpu->txd_handler<1>().append(nsm_bus, FUNC(nsm_bus_device::rx_w));
-	nsm_bus.tx_handler().set(m_maincpu, FUNC(v25_device::rxd_w<1>));
 }
 
 void st25_state::st25_2(machine_config &config)
@@ -930,12 +949,12 @@ GAME(1995, blizzard,  0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löw
 GAME(1995, tango,     0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Tango",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1996, tobago,    0,     st25_1, st25, st25_state, empty_init, ROT0, "Bergmann", "Tobago",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1997, ballermn,  0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Ballermann 6",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAMEL(1998, arenau,    0,     arenau, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_arenau)
+GAMEL(1998, arenau,    0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_arenau)
 GAME(1998, cttower,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "City Tower",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, jamaica,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, majesto,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Majesto",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, purpurr,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Pur Pur Royal",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1999, cashcas,   0,     cashcas, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK) // Program identifies itself as NSM/CASHCASINO M2050:990428
+GAMEL(1999, cashcas,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_cashcas) // Program identifies itself as NSM/CASHCASINO M2050:990428
 GAME(1999, robin,     0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Robin",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2000, bgaction,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Big Action 3000 E", MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2001, stakeoff,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Super Take Off E",  MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
