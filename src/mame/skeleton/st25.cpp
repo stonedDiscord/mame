@@ -455,6 +455,22 @@ ROM_START(boosters)
 	ROM_RELOAD(0x10000, 0x10000)
 ROM_END
 
+ROM_START(cashcas)
+	ROM_REGION(0x04000, "maskrom", 0)
+	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
+
+	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
+	ROM_LOAD("122687.ic2", 0x00000, 0x40000, CRC(5876c615) SHA1(f63cbd79fd2d77856dc3a629d6ae220b39a172c4))
+	ROM_RELOAD(0x40000, 0x40000)
+
+	ROM_REGION(0x02000, "nvram", ROMREGION_ERASE00)
+	ROM_LOAD("cash casino_2033.bin", 0x00000, 0x01ff8, CRC(f2c3e8c9) SHA1(c468cb9ec01a75dd671109b85f155a01d93f7f0e)) // Dump omits the eight RTC registers
+
+	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
+	ROM_LOAD("121508.ic1", 0x00000, 0x80000, CRC(99ede17c) SHA1(aa9967eea025da56c0796ff7203230b480f484e4))
+	ROM_RELOAD(0x100000, 0x80000)
+ROM_END
+
 ROM_START(cttower)
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
@@ -708,6 +724,7 @@ GAME(1998, cttower,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panthe
 GAME(1998, jamaica,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, majesto,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Majesto",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, purpurr,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Pur Pur Royal",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1999, cashcas,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK) // Program identifies itself as NSM/CASHCASINO M2050:990428
 GAME(1999, robin,     0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Robin",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2000, bgaction,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Big Action 3000 E", MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2001, stakeoff,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Super Take Off E",  MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
