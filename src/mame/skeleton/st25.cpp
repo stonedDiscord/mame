@@ -111,6 +111,7 @@ private:
 	output_finder<128> m_outputs;
 	u8 m_lamp_row = 0;
 	u8 m_motor_outputs = 0;
+	u8 m_board_shift = 0;
 
 	void io_map(address_map &map) ATTR_COLD;
 	void program_map_st25(address_map &map) ATTR_COLD;
@@ -120,6 +121,7 @@ private:
 	void io5_w(u8 data);
 	void p2_w(u8 data);
 	void service_data_w(int state);
+	void board_data_w(int state);
 	void service_clock_w(int state);
 	void service_strobe_w(u8 data);
 	void loadout_w(u8 data);
@@ -186,6 +188,11 @@ void st25_state::service_data_w(int state)
 	m_service_data = state;
 }
 
+void st25_state::board_data_w(int state)
+{
+	m_board_shift = (m_board_shift << 1) | (state ? 1 : 0);
+}
+
 void st25_state::service_clock_w(int state)
 {
 	// Both TxD0 and SCK0 are inverted before reaching the service keyboard.
@@ -224,8 +231,9 @@ void st25_state::loadmot_w(u8 data)
 
 HD44780_PIXEL_UPDATE(st25_state::lcd_pixel_update)
 {
-	if (line == 0 && pos < 16)
-		bitmap.pix(y, pos * 6 + x) = state;
+	// The 16-character module places both eight-character controller lines side by side.
+	if (line < 2 && pos < 8)
+		bitmap.pix(y, (line * 8 + pos) * 6 + x) = state;
 }
 
 static INPUT_PORTS_START(st25)
@@ -286,6 +294,7 @@ void st25_state::machine_start()
 	save_item(NAME(m_botk));
 	save_item(NAME(m_lamp_row));
 	save_item(NAME(m_motor_outputs));
+	save_item(NAME(m_board_shift));
 }
 
 void st25_state::st25_1(machine_config &config)
@@ -297,6 +306,7 @@ void st25_state::st25_1(machine_config &config)
 	m_maincpu->p1_in_cb().set_ioport("SERVICE"); // P17: service keyboard present (active low)
 	m_maincpu->p2_out_cb().set(FUNC(st25_state::p2_w));
 	m_maincpu->txd_handler<0>().set(FUNC(st25_state::service_data_w));
+	m_maincpu->txd_handler<1>().set(FUNC(st25_state::board_data_w));
 	m_maincpu->sck_out_cb().set(FUNC(st25_state::service_clock_w));
 	//m_maincpu->txd1_cb().set(FUNC(st25_state::txd1_w)); // Money
 
@@ -320,7 +330,7 @@ void st25_state::st25_1(machine_config &config)
 	PALETTE(config, "palette", palette_device::MONOCHROME_INVERTED);
 
 	HD44780(config, m_lcd, 270'000);
-	m_lcd->set_lcd_size(1, 16);
+	m_lcd->set_lcd_size(2, 8);
 	m_lcd->set_pixel_update_cb(FUNC(st25_state::lcd_pixel_update));
 
 	config.set_default_layout(layout_st25);
@@ -755,7 +765,7 @@ GAME(1995, blizzard,  0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löw
 GAME(1995, tango,     0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Tango",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1996, tobago,    0,     st25_1, st25, st25_state, empty_init, ROT0, "Bergmann", "Tobago",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1997, ballermn,  0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Ballermann 6",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1998, arenau,    0,     arenau, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAMEL(1998, arenau,    0,     arenau, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_arenau)
 GAME(1998, cttower,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "City Tower",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, jamaica,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, majesto,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Majesto",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
