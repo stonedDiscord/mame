@@ -63,6 +63,9 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
 #include "sound/okim6376.h"
 #include "video/hd44780.h"
 
+#include "st25.lh"
+#include "arenau.lh"
+
 #include "emupal.h"
 #include "screen.h"
 #include "speaker.h"
@@ -80,10 +83,12 @@ public:
 		m_oki(*this, "oki"),
 		m_duart(*this, "duart"),
 		m_rs232(*this, "rs232"),
-		m_lcd(*this, "lcd")
+		m_lcd(*this, "lcd"),
+		m_outputs(*this, "out%d", 0U)
 	{ }
 
 	void st25_1(machine_config &config) ATTR_COLD;
+	void arenau(machine_config &config) ATTR_COLD;
 	void st25_2(machine_config &config) ATTR_COLD;
 	void st25_3(machine_config &config) ATTR_COLD;
 
@@ -103,6 +108,8 @@ private:
 	required_device<scn2681_device> m_duart;
 	required_device<rs232_port_device> m_rs232;
 	required_device<hd44780_device> m_lcd;
+	output_finder<128> m_outputs;
+	u8 m_lamp_row = 0;
 
 	void io_map(address_map &map) ATTR_COLD;
 	void program_map_st25(address_map &map) ATTR_COLD;
@@ -114,6 +121,7 @@ private:
 	void service_data_w(int state);
 	void service_clock_w(int state);
 	void service_strobe_w(u8 data);
+	void loadout_w(u8 data);
 	HD44780_PIXEL_UPDATE(lcd_pixel_update);
 };
 
@@ -123,7 +131,7 @@ void st25_state::io_map(address_map &map)
 	///ICC3 74HC138 inputs A13-15
 
 	map(0x0000, 0x1fff).w(FUNC(st25_state::service_strobe_w)); // Y0 Service strobe
-	map(0x2000, 0x3fff).noprw(); // Y1 IOS load out
+	map(0x2000, 0x3fff).w(FUNC(st25_state::loadout_w)); // Y1 IOS load out
 	map(0x4000, 0x5fff).noprw(); // Y2 IOS load mot
 	map(0x6000, 0x7fff).noprw(); // Y3 IOS load in
 	map(0x8000, 0x9fff).noprw(); // Y4 ICB1B oscillator ?
@@ -195,11 +203,20 @@ void st25_state::service_strobe_w(u8 data)
 	m_lcd->e_w(BIT(m_service, 4));
 }
 
+void st25_state::loadout_w(u8 data)
+{
+	for (u8 bit = 0; bit < 8; bit++)
+	{
+		m_outputs[m_lamp_row * 8 + bit] = BIT(data, bit);
+		m_outputs[64 + m_lamp_row * 8 + bit] = BIT(data, bit);
+	}
+	m_lamp_row = (m_lamp_row + 1) & 7;
+}
+
 HD44780_PIXEL_UPDATE(st25_state::lcd_pixel_update)
 {
-	// The 16-character module has two eight-character rows wired side by side.
-	if (line < 2 && pos < 8)
-		bitmap.pix(y, (line * 8 + pos) * 6 + x) = state;
+	if (line == 0 && pos < 16)
+		bitmap.pix(y, pos * 6 + x) = state;
 }
 
 static INPUT_PORTS_START(st25)
@@ -258,6 +275,8 @@ void st25_state::machine_start()
 	save_item(NAME(m_service_clock));
 	save_item(NAME(m_topk));
 	save_item(NAME(m_botk));
+	save_item(NAME(m_lamp_row));
+	m_outputs.resolve();
 }
 
 void st25_state::st25_1(machine_config &config)
@@ -292,12 +311,20 @@ void st25_state::st25_1(machine_config &config)
 	PALETTE(config, "palette", palette_device::MONOCHROME_INVERTED);
 
 	HD44780(config, m_lcd, 270'000);
-	m_lcd->set_lcd_size(2, 8);
+	m_lcd->set_lcd_size(1, 16);
 	m_lcd->set_pixel_update_cb(FUNC(st25_state::lcd_pixel_update));
+
+	config.set_default_layout(layout_st25);
 
 	// Sound hardware
 	SPEAKER(config, "mono").front_center();
 	OKIM6376(config, m_oki, 64000).add_route(ALL_OUTPUTS, "mono", 0.8); // clock adjustable by a glued pot
+}
+
+void st25_state::arenau(machine_config &config)
+{
+	st25_1(config);
+	config.set_default_layout(layout_arenau);
 }
 
 void st25_state::st25_2(machine_config &config)
@@ -719,7 +746,7 @@ GAME(1995, blizzard,  0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löw
 GAME(1995, tango,     0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Tango",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1996, tobago,    0,     st25_1, st25, st25_state, empty_init, ROT0, "Bergmann", "Tobago",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1997, ballermn,  0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Ballermann 6",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1998, arenau,    0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1998, arenau,    0,     arenau, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, cttower,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "City Tower",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, jamaica,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, majesto,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Majesto",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)

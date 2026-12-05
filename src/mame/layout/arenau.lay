@@ -1,0 +1,196 @@
+<?xml version="1.0"?>
+<mamelayout version="2">
+<!--
+license:CC0-1.0
+copyright-holders:stonedDiscord
+Internal Unimint Arena panel. Matrix 1 is left, matrix 2 is right.
+9G supplies columns, 9L supplies left rows, and 9H supplies right rows.
+-->
+<element name="lamp" defstate="0"><disk state="0"><color red="0.12" green="0.03" blue="0.0" /></disk><disk state="1"><color red="1.0" green="0.12" blue="0.0" /></disk></element>
+<element name="display" defstate="0"><led7seg><color red="1.0" green="0.05" blue="0.0" /></led7seg></element>
+<element name="label"><text string=""><color red="1.0" green="0.65" blue="0.1" /></text></element>
+<view name="Unimint Arena">
+<bounds left="0" top="0" right="1000" bottom="1400" />
+<element ref="label"><bounds left="300" top="20" right="700" bottom="80" /></element>
+<element ref="label"><bounds left="20" top="155" right="160" bottom="185" /></element>
+<element name="out0" ref="lamp"><bounds left="40" top="190" right="60" bottom="210" /></element>
+<element name="out1" ref="lamp"><bounds left="68" top="190" right="88" bottom="210" /></element>
+<element name="out2" ref="lamp"><bounds left="96" top="190" right="116" bottom="210" /></element>
+<element name="out3" ref="lamp"><bounds left="124" top="190" right="144" bottom="210" /></element>
+<element ref="label"><bounds left="20" top="230" right="160" bottom="260" /></element>
+<element name="out8" ref="lamp"><bounds left="40" top="265" right="60" bottom="285" /></element>
+<element name="out9" ref="lamp"><bounds left="68" top="265" right="88" bottom="285" /></element>
+<element name="out10" ref="lamp"><bounds left="96" top="265" right="116" bottom="285" /></element>
+<element name="out11" ref="lamp"><bounds left="124" top="265" right="144" bottom="285" /></element>
+<element ref="label"><bounds left="20" top="305" right="160" bottom="335" /></element>
+<element name="out16" ref="lamp"><bounds left="40" top="340" right="60" bottom="360" /></element>
+<element name="out17" ref="lamp"><bounds left="68" top="340" right="88" bottom="360" /></element>
+<element name="out18" ref="lamp"><bounds left="96" top="340" right="116" bottom="360" /></element>
+<element name="out19" ref="lamp"><bounds left="124" top="340" right="144" bottom="360" /></element>
+<element ref="label"><bounds left="20" top="380" right="160" bottom="410" /></element>
+<element name="out24" ref="lamp"><bounds left="40" top="415" right="60" bottom="435" /></element>
+<element name="out25" ref="lamp"><bounds left="68" top="415" right="88" bottom="435" /></element>
+<element name="out26" ref="lamp"><bounds left="96" top="415" right="116" bottom="435" /></element>
+<element name="out27" ref="lamp"><bounds left="124" top="415" right="144" bottom="435" /></element>
+<element ref="label"><bounds left="20" top="455" right="160" bottom="485" /></element>
+<element name="out32" ref="lamp"><bounds left="40" top="490" right="60" bottom="510" /></element>
+<element name="out33" ref="lamp"><bounds left="68" top="490" right="88" bottom="510" /></element>
+<element name="out34" ref="lamp"><bounds left="96" top="490" right="116" bottom="510" /></element>
+<element name="out35" ref="lamp"><bounds left="124" top="490" right="144" bottom="510" /></element>
+<element ref="label"><bounds left="20" top="530" right="160" bottom="560" /></element>
+<element name="out40" ref="lamp"><bounds left="40" top="565" right="60" bottom="585" /></element>
+<element name="out41" ref="lamp"><bounds left="68" top="565" right="88" bottom="585" /></element>
+<element name="out42" ref="lamp"><bounds left="96" top="565" right="116" bottom="585" /></element>
+<element name="out43" ref="lamp"><bounds left="124" top="565" right="144" bottom="585" /></element>
+<element ref="label"><bounds left="20" top="605" right="160" bottom="635" /></element>
+<element name="out48" ref="lamp"><bounds left="40" top="640" right="60" bottom="660" /></element>
+<element name="out49" ref="lamp"><bounds left="68" top="640" right="88" bottom="660" /></element>
+<element name="out50" ref="lamp"><bounds left="96" top="640" right="116" bottom="660" /></element>
+<element name="out51" ref="lamp"><bounds left="124" top="640" right="144" bottom="660" /></element>
+<element ref="label"><bounds left="20" top="680" right="160" bottom="710" /></element>
+<element name="out56" ref="lamp"><bounds left="40" top="715" right="60" bottom="735" /></element>
+<element name="out57" ref="lamp"><bounds left="68" top="715" right="88" bottom="735" /></element>
+<element name="out58" ref="lamp"><bounds left="96" top="715" right="116" bottom="735" /></element>
+<element name="out59" ref="lamp"><bounds left="124" top="715" right="144" bottom="735" /></element>
+<element ref="label"><bounds left="20" top="755" right="160" bottom="785" /></element>
+<element name="out64" ref="lamp"><bounds left="40" top="790" right="60" bottom="810" /></element>
+<element name="out65" ref="lamp"><bounds left="68" top="790" right="88" bottom="810" /></element>
+<element name="out66" ref="lamp"><bounds left="96" top="790" right="116" bottom="810" /></element>
+<element name="out67" ref="lamp"><bounds left="124" top="790" right="144" bottom="810" /></element>
+<element ref="label"><bounds left="20" top="830" right="160" bottom="860" /></element>
+<element name="out72" ref="lamp"><bounds left="40" top="865" right="60" bottom="885" /></element>
+<element name="out73" ref="lamp"><bounds left="68" top="865" right="88" bottom="885" /></element>
+<element name="out74" ref="lamp"><bounds left="96" top="865" right="116" bottom="885" /></element>
+<element name="out75" ref="lamp"><bounds left="124" top="865" right="144" bottom="885" /></element>
+<element ref="label"><bounds left="20" top="905" right="160" bottom="935" /></element>
+<element name="out80" ref="lamp"><bounds left="40" top="940" right="60" bottom="960" /></element>
+<element name="out81" ref="lamp"><bounds left="68" top="940" right="88" bottom="960" /></element>
+<element name="out82" ref="lamp"><bounds left="96" top="940" right="116" bottom="960" /></element>
+<element name="out83" ref="lamp"><bounds left="124" top="940" right="144" bottom="960" /></element>
+<element ref="label"><bounds left="20" top="980" right="160" bottom="1010" /></element>
+<element name="out88" ref="lamp"><bounds left="40" top="1015" right="60" bottom="1035" /></element>
+<element name="out89" ref="lamp"><bounds left="68" top="1015" right="88" bottom="1035" /></element>
+<element name="out90" ref="lamp"><bounds left="96" top="1015" right="116" bottom="1035" /></element>
+<element name="out91" ref="lamp"><bounds left="124" top="1015" right="144" bottom="1035" /></element>
+<element ref="label"><bounds left="20" top="1055" right="160" bottom="1085" /></element>
+<element name="out96" ref="lamp"><bounds left="40" top="1090" right="60" bottom="1110" /></element>
+<element name="out97" ref="lamp"><bounds left="68" top="1090" right="88" bottom="1110" /></element>
+<element name="out98" ref="lamp"><bounds left="96" top="1090" right="116" bottom="1110" /></element>
+<element name="out99" ref="lamp"><bounds left="124" top="1090" right="144" bottom="1110" /></element>
+<element ref="label"><bounds left="780" top="155" right="920" bottom="185" /></element>
+<element name="out64" ref="lamp"><bounds left="800" top="190" right="820" bottom="210" /></element>
+<element name="out65" ref="lamp"><bounds left="828" top="190" right="848" bottom="210" /></element>
+<element name="out66" ref="lamp"><bounds left="856" top="190" right="876" bottom="210" /></element>
+<element name="out67" ref="lamp"><bounds left="884" top="190" right="904" bottom="210" /></element>
+<element ref="label"><bounds left="780" top="230" right="920" bottom="260" /></element>
+<element name="out72" ref="lamp"><bounds left="800" top="265" right="820" bottom="285" /></element>
+<element name="out73" ref="lamp"><bounds left="828" top="265" right="848" bottom="285" /></element>
+<element name="out74" ref="lamp"><bounds left="856" top="265" right="876" bottom="285" /></element>
+<element name="out75" ref="lamp"><bounds left="884" top="265" right="904" bottom="285" /></element>
+<element ref="label"><bounds left="780" top="305" right="920" bottom="335" /></element>
+<element name="out80" ref="lamp"><bounds left="800" top="340" right="820" bottom="360" /></element>
+<element name="out81" ref="lamp"><bounds left="828" top="340" right="848" bottom="360" /></element>
+<element name="out82" ref="lamp"><bounds left="856" top="340" right="876" bottom="360" /></element>
+<element name="out83" ref="lamp"><bounds left="884" top="340" right="904" bottom="360" /></element>
+<element ref="label"><bounds left="780" top="380" right="920" bottom="410" /></element>
+<element name="out88" ref="lamp"><bounds left="800" top="415" right="820" bottom="435" /></element>
+<element name="out89" ref="lamp"><bounds left="828" top="415" right="848" bottom="435" /></element>
+<element name="out90" ref="lamp"><bounds left="856" top="415" right="876" bottom="435" /></element>
+<element name="out91" ref="lamp"><bounds left="884" top="415" right="904" bottom="435" /></element>
+<element ref="label"><bounds left="780" top="455" right="920" bottom="485" /></element>
+<element name="out96" ref="lamp"><bounds left="800" top="490" right="820" bottom="510" /></element>
+<element name="out97" ref="lamp"><bounds left="828" top="490" right="848" bottom="510" /></element>
+<element name="out98" ref="lamp"><bounds left="856" top="490" right="876" bottom="510" /></element>
+<element name="out99" ref="lamp"><bounds left="884" top="490" right="904" bottom="510" /></element>
+<element ref="label"><bounds left="780" top="530" right="920" bottom="560" /></element>
+<element name="out104" ref="lamp"><bounds left="800" top="565" right="820" bottom="585" /></element>
+<element name="out105" ref="lamp"><bounds left="828" top="565" right="848" bottom="585" /></element>
+<element name="out106" ref="lamp"><bounds left="856" top="565" right="876" bottom="585" /></element>
+<element name="out107" ref="lamp"><bounds left="884" top="565" right="904" bottom="585" /></element>
+<element ref="label"><bounds left="780" top="605" right="920" bottom="635" /></element>
+<element name="out112" ref="lamp"><bounds left="800" top="640" right="820" bottom="660" /></element>
+<element name="out113" ref="lamp"><bounds left="828" top="640" right="848" bottom="660" /></element>
+<element name="out114" ref="lamp"><bounds left="856" top="640" right="876" bottom="660" /></element>
+<element name="out115" ref="lamp"><bounds left="884" top="640" right="904" bottom="660" /></element>
+<element ref="label"><bounds left="780" top="680" right="920" bottom="710" /></element>
+<element name="out120" ref="lamp"><bounds left="800" top="715" right="820" bottom="735" /></element>
+<element name="out121" ref="lamp"><bounds left="828" top="715" right="848" bottom="735" /></element>
+<element name="out122" ref="lamp"><bounds left="856" top="715" right="876" bottom="735" /></element>
+<element name="out123" ref="lamp"><bounds left="884" top="715" right="904" bottom="735" /></element>
+<element ref="label"><bounds left="780" top="755" right="920" bottom="785" /></element>
+<element name="out128" ref="lamp"><bounds left="800" top="790" right="820" bottom="810" /></element>
+<element name="out129" ref="lamp"><bounds left="828" top="790" right="848" bottom="810" /></element>
+<element name="out130" ref="lamp"><bounds left="856" top="790" right="876" bottom="810" /></element>
+<element name="out131" ref="lamp"><bounds left="884" top="790" right="904" bottom="810" /></element>
+<element ref="label"><bounds left="780" top="830" right="920" bottom="860" /></element>
+<element name="out136" ref="lamp"><bounds left="800" top="865" right="820" bottom="885" /></element>
+<element name="out137" ref="lamp"><bounds left="828" top="865" right="848" bottom="885" /></element>
+<element name="out138" ref="lamp"><bounds left="856" top="865" right="876" bottom="885" /></element>
+<element name="out139" ref="lamp"><bounds left="884" top="865" right="904" bottom="885" /></element>
+<element ref="label"><bounds left="780" top="905" right="920" bottom="935" /></element>
+<element name="out144" ref="lamp"><bounds left="800" top="940" right="820" bottom="960" /></element>
+<element name="out145" ref="lamp"><bounds left="828" top="940" right="848" bottom="960" /></element>
+<element name="out146" ref="lamp"><bounds left="856" top="940" right="876" bottom="960" /></element>
+<element name="out147" ref="lamp"><bounds left="884" top="940" right="904" bottom="960" /></element>
+<element ref="label"><bounds left="780" top="980" right="920" bottom="1010" /></element>
+<element name="out152" ref="lamp"><bounds left="800" top="1015" right="820" bottom="1035" /></element>
+<element name="out153" ref="lamp"><bounds left="828" top="1015" right="848" bottom="1035" /></element>
+<element name="out154" ref="lamp"><bounds left="856" top="1015" right="876" bottom="1035" /></element>
+<element name="out155" ref="lamp"><bounds left="884" top="1015" right="904" bottom="1035" /></element>
+<element ref="label"><bounds left="780" top="1055" right="920" bottom="1085" /></element>
+<element name="out160" ref="lamp"><bounds left="800" top="1090" right="820" bottom="1110" /></element>
+<element name="out161" ref="lamp"><bounds left="828" top="1090" right="848" bottom="1110" /></element>
+<element name="out162" ref="lamp"><bounds left="856" top="1090" right="876" bottom="1110" /></element>
+<element name="out163" ref="lamp"><bounds left="884" top="1090" right="904" bottom="1110" /></element>
+<element name="out32" ref="lamp"><bounds left="320" top="180" right="346" bottom="206" /></element>
+<element name="out33" ref="lamp"><bounds left="362" top="180" right="388" bottom="206" /></element>
+<element name="out34" ref="lamp"><bounds left="404" top="180" right="430" bottom="206" /></element>
+<element name="out35" ref="lamp"><bounds left="446" top="180" right="472" bottom="206" /></element>
+<element name="out36" ref="lamp"><bounds left="488" top="180" right="514" bottom="206" /></element>
+<element name="out37" ref="lamp"><bounds left="530" top="180" right="556" bottom="206" /></element>
+<element name="out38" ref="lamp"><bounds left="572" top="180" right="598" bottom="206" /></element>
+<element name="out39" ref="lamp"><bounds left="614" top="180" right="640" bottom="206" /></element>
+<element name="out40" ref="lamp"><bounds left="320" top="260" right="346" bottom="286" /></element>
+<element name="out41" ref="lamp"><bounds left="362" top="260" right="388" bottom="286" /></element>
+<element name="out42" ref="lamp"><bounds left="404" top="260" right="430" bottom="286" /></element>
+<element name="out43" ref="lamp"><bounds left="446" top="260" right="472" bottom="286" /></element>
+<element name="out44" ref="lamp"><bounds left="488" top="260" right="514" bottom="286" /></element>
+<element name="out45" ref="lamp"><bounds left="530" top="260" right="556" bottom="286" /></element>
+<element name="out46" ref="lamp"><bounds left="572" top="260" right="598" bottom="286" /></element>
+<element name="out47" ref="lamp"><bounds left="614" top="260" right="640" bottom="286" /></element>
+<element name="out48" ref="lamp"><bounds left="320" top="340" right="346" bottom="366" /></element>
+<element name="out49" ref="lamp"><bounds left="362" top="340" right="388" bottom="366" /></element>
+<element name="out50" ref="lamp"><bounds left="404" top="340" right="430" bottom="366" /></element>
+<element name="out51" ref="lamp"><bounds left="446" top="340" right="472" bottom="366" /></element>
+<element name="out52" ref="lamp"><bounds left="488" top="340" right="514" bottom="366" /></element>
+<element name="out53" ref="lamp"><bounds left="530" top="340" right="556" bottom="366" /></element>
+<element name="out54" ref="lamp"><bounds left="572" top="340" right="598" bottom="366" /></element>
+<element name="out55" ref="lamp"><bounds left="614" top="340" right="640" bottom="366" /></element>
+<element name="out96" ref="lamp"><bounds left="320" top="440" right="346" bottom="466" /></element>
+<element name="out97" ref="lamp"><bounds left="362" top="440" right="388" bottom="466" /></element>
+<element name="out98" ref="lamp"><bounds left="404" top="440" right="430" bottom="466" /></element>
+<element name="out99" ref="lamp"><bounds left="446" top="440" right="472" bottom="466" /></element>
+<element name="out100" ref="lamp"><bounds left="488" top="440" right="514" bottom="466" /></element>
+<element name="out101" ref="lamp"><bounds left="530" top="440" right="556" bottom="466" /></element>
+<element name="out102" ref="lamp"><bounds left="572" top="440" right="598" bottom="466" /></element>
+<element name="out103" ref="lamp"><bounds left="614" top="440" right="640" bottom="466" /></element>
+<element name="out104" ref="lamp"><bounds left="320" top="520" right="346" bottom="546" /></element>
+<element name="out105" ref="lamp"><bounds left="362" top="520" right="388" bottom="546" /></element>
+<element name="out106" ref="lamp"><bounds left="404" top="520" right="430" bottom="546" /></element>
+<element name="out107" ref="lamp"><bounds left="446" top="520" right="472" bottom="546" /></element>
+<element name="out108" ref="lamp"><bounds left="488" top="520" right="514" bottom="546" /></element>
+<element name="out109" ref="lamp"><bounds left="530" top="520" right="556" bottom="546" /></element>
+<element name="out110" ref="lamp"><bounds left="572" top="520" right="598" bottom="546" /></element>
+<element name="out111" ref="lamp"><bounds left="614" top="520" right="640" bottom="546" /></element>
+<element name="out112" ref="lamp"><bounds left="320" top="600" right="346" bottom="626" /></element>
+<element name="out113" ref="lamp"><bounds left="362" top="600" right="388" bottom="626" /></element>
+<element name="out114" ref="lamp"><bounds left="404" top="600" right="430" bottom="626" /></element>
+<element name="out115" ref="lamp"><bounds left="446" top="600" right="472" bottom="626" /></element>
+<element name="out116" ref="lamp"><bounds left="488" top="600" right="514" bottom="626" /></element>
+<element name="out117" ref="lamp"><bounds left="530" top="600" right="556" bottom="626" /></element>
+<element name="out118" ref="lamp"><bounds left="572" top="600" right="598" bottom="626" /></element>
+<element name="out119" ref="lamp"><bounds left="614" top="600" right="640" bottom="626" /></element>
+<element ref="label"><bounds left="330" top="760" right="670" bottom="820" /></element>
+<element ref="label"><bounds left="300" top="850" right="700" bottom="920" /></element>
+</view>
+</mamelayout>
