@@ -2031,6 +2031,19 @@ end
 
 ---------------------------------------------------
 --
+--@src/devices/machine/jcm_eba11.h,MACHINES["JCM_EBA11"] = true
+---------------------------------------------------
+
+if MACHINES["JCM_EBA11"] then
+	files {
+		MAME_DIR .. "src/devices/machine/jcm_eba11.cpp",
+		MAME_DIR .. "src/devices/machine/jcm_eba11.h",
+	}
+
+end
+
+---------------------------------------------------
+--
 --@src/devices/machine/jvsdev.h,MACHINES["JVS"] = true
 --@src/devices/machine/jvshost.h,MACHINES["JVS"] = true
 ---------------------------------------------------

@@ -124,6 +124,7 @@ nevada TYPE2 :  64       45      51       06       32      02        31     31  
 
 
 #include "emu.h"
+#include "bus/rs232/rs232.h"
 #include "cpu/m68000/m68000.h"
 #include "machine/mc68681.h"
 #include "machine/microtch.h"
@@ -615,6 +616,10 @@ void nevada_state::nevada(machine_config &config)
 	m_duart[2]->irq_cb().set_inputline(m_maincpu, M68K_IRQ_5);
 	m_duart[2]->a_tx_cb().set(m_microtouch, FUNC(microtouch_device::rx));
 	m_duart[2]->inport_cb().set_ioport("DSW3");
+
+	rs232_port_device &bill(RS232_PORT(config, "bill", default_rs232_devices, nullptr));
+	m_duart[2]->b_tx_cb().set(bill, FUNC(rs232_port_device::write_txd));
+	bill.rxd_handler().set(m_duart[2], FUNC(mc68681_device::rx_b_w));
 
 	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_duart[1], FUNC(mc68681_device::rx_a_w));
 

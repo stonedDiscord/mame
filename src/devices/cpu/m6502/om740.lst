@@ -216,8 +216,8 @@ reset_m
 	dec_SP();
 	read_dummy(m_SP);
 	dec_SP();
-	m_PC = read_arg(0xfffe);
-	m_PC = set_h(m_PC, read_arg(0xffff));
+	m_PC = read_arg(reset_vector());
+	m_PC = set_h(m_PC, read_arg(reset_vector()+1));
 	prefetch();
 	m_inst_state = -1;
 
@@ -237,7 +237,7 @@ brk_m_imp
 	// BRK uses the vector of the interrupt with the highest priority if any are enabled and pending
 	if(m_irq_taken)
 		standard_irq_callback(IRQ_LINE, m_PC);
-	m_TMP = m_irq_vector;
+	m_TMP = interrupt_vector();
 	m_PC = read_arg(m_TMP);
 	m_PC = set_h(m_PC, read_arg(m_TMP+1));
 	m_irq_taken = false;
