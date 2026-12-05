@@ -82,6 +82,7 @@ public:
 	nsm_bus_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
 
 	auto tx_handler() { return m_tx_handler.bind(); }
+	INPUT_CHANGED_MEMBER(coin_inserted);
 
 protected:
 	virtual void device_start() override ATTR_COLD;
@@ -91,11 +92,14 @@ protected:
 
 private:
 	TIMER_CALLBACK_MEMBER(reset_complete);
+	TIMER_CALLBACK_MEMBER(coin_timeout);
 
 	devcb_write_line m_tx_handler;
 	emu_timer *m_reset_timer = nullptr;
+	emu_timer *m_coin_timer = nullptr;
 	char m_command[5]{};
 	u8 m_command_length = 0;
+	bool m_coin_pending = false;
 };
 
 DEFINE_DEVICE_TYPE_PRIVATE(NSM_BUS, nsm_bus_device, nsm_bus_device, "nsm_bus", "NSM Bus peripherals (HLE)")
@@ -110,8 +114,10 @@ nsm_bus_device::nsm_bus_device(const machine_config &mconfig, const char *tag, d
 void nsm_bus_device::device_start()
 {
 	m_reset_timer = timer_alloc(FUNC(nsm_bus_device::reset_complete), this);
+	m_coin_timer = timer_alloc(FUNC(nsm_bus_device::coin_timeout), this);
 	save_item(NAME(m_command));
 	save_item(NAME(m_command_length));
+	save_item(NAME(m_coin_pending));
 }
 
 void nsm_bus_device::device_reset()
@@ -122,6 +128,8 @@ void nsm_bus_device::device_reset()
 	set_data_frame(1, 8, PARITY_ODD, STOP_BITS_1);
 	set_rate(9600);
 	m_reset_timer->adjust(attotime::never);
+	m_coin_timer->adjust(attotime::never);
+	m_coin_pending = false;
 	m_command_length = 0;
 	m_tx_handler(1);
 }
@@ -129,6 +137,22 @@ void nsm_bus_device::device_reset()
 void nsm_bus_device::tra_callback()
 {
 	m_tx_handler(transmit_register_get_data_bit());
+}
+
+INPUT_CHANGED_MEMBER(nsm_bus_device::coin_inserted)
+{
+	if (newval && !m_coin_pending && fifo_empty() && is_transmit_register_empty())
+	{
+		m_coin_pending = true;
+		for (const char byte : std::string_view(":MB7\n"))
+			transmit_byte(byte);
+		m_coin_timer->adjust(attotime::from_seconds(1));
+	}
+}
+
+TIMER_CALLBACK_MEMBER(nsm_bus_device::coin_timeout)
+{
+	m_coin_pending = false;
 }
 
 TIMER_CALLBACK_MEMBER(nsm_bus_device::reset_complete)
@@ -145,7 +169,7 @@ void nsm_bus_device::received_byte(u8 data)
 		return;
 	}
 
-	if (data == ':')
+	if (data == ':' || data == 0x06)
 	{
 		m_command[0] = data;
 		m_command_length = 1;
@@ -164,6 +188,8 @@ void nsm_bus_device::received_byte(u8 data)
 		std::string_view reply;
 		if (command == ":MR")
 		{
+			m_coin_pending = false;
+			m_coin_timer->adjust(attotime::never);
 			reply = "\x06MR\n";
 			// The firmware waits for a separate reset completion message after the ACK.
 			m_reset_timer->adjust(attotime::from_msec(20));
@@ -192,6 +218,13 @@ void nsm_bus_device::received_byte(u8 data)
 			reply = "\x06ML2\n";
 		else if (command == ":ML3")
 			reply = "\x06ML3\n";
+		else if (command == "\x06MB7" && m_coin_pending)
+		{
+			// The host acknowledges the detected coin before the validator reports acceptance.
+			m_coin_pending = false;
+			m_coin_timer->adjust(attotime::never);
+			reply = ":MK7\n";
+		}
 
 		for (const char byte : reply)
 			transmit_byte(byte);
@@ -226,7 +259,6 @@ protected:
 	virtual void machine_start() override ATTR_COLD;
 
 private:
-	u8 m_okidata = 0;
 	u16 m_service = 0;
 	bool m_service_data = true;
 	bool m_service_clock = true;
@@ -255,8 +287,7 @@ private:
 	void program_map_st25_1(address_map &map) ATTR_COLD;
 	void program_map_st25_3(address_map &map) ATTR_COLD;
 
-	void io5_w(u8 data);
-	void p2_w(u8 data);
+	void sound_strobe_w(u8 data);
 	void service_data_w(int state);
 	void board_data_w(int state);
 	void service_clock_w(int state);
@@ -279,7 +310,7 @@ void st25_state::io_map(address_map &map)
 	map(0x4000, 0x5fff).w(FUNC(st25_state::loadmot_w)); // Y2 IOS load mot
 	map(0x6000, 0x7fff).w(FUNC(st25_state::loadin_w)); // Y3 IOS load in
 	map(0x8000, 0x9fff).noprw(); // Y4 ICB1B oscillator ?
-	map(0xa000, 0xbfff).w(FUNC(st25_state::io5_w)); // Y5 Sound ST
+	map(0xa000, 0xbfff).w(FUNC(st25_state::sound_strobe_w)); // Y5 Sound ST
 	map(0xc000, 0xdfff).rw(m_duart, FUNC(scn2681_device::read), FUNC(scn2681_device::write)); // Y6 DUART
 	map(0xe000, 0xffff).noprw(); // Y7
 }
@@ -313,14 +344,11 @@ void st25_state::program_map_st25_3(address_map &map)
 	map(0xe0000, 0xfbfff).rom().region("onboard", 0);
 }
 
-void st25_state::io5_w(u8 data)
+void st25_state::sound_strobe_w(u8 data)
 {
-	m_oki->write(m_okidata);
-}
-
-void st25_state::p2_w(u8 data)
-{
-	m_okidata = data;
+	// ICC3's active-low Y5 pulses ICE7's /ST through D209.
+	m_oki->st_w(0);
+	m_oki->st_w(1);
 }
 
 void st25_state::service_data_w(int state)
@@ -402,9 +430,8 @@ void st25_state::lamp_w(offs_t offset, u8 data)
 
 void st25_state::loadmot_w(u8 data)
 {
-	// The motor board has its own 8-bit latch.  Keep it independent of the
-	// lamp latch as on the 25.2 motor-control PCB.
-	m_motor_outputs = data;
+	// LOADMOT strobes the 4094 at port 5 on the motor board.
+	m_motor_outputs = u8(m_output_shift);
 }
 
 HD44780_PIXEL_UPDATE(st25_state::lcd_pixel_update)
@@ -415,8 +442,12 @@ HD44780_PIXEL_UPDATE(st25_state::lcd_pixel_update)
 }
 
 static INPUT_PORTS_START(st25)
+	PORT_START("COIN")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_CHANGED_MEMBER("nsm_bus", FUNC(nsm_bus_device::coin_inserted), 0)
+
 	PORT_START("SERVICE")
-	PORT_BIT( 0x7f, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("oki", FUNC(okim6376_device::busy_r))
+	PORT_BIT( 0x77, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_CONFNAME( 0x80, 0x00, "Service Keyboard" )
 	PORT_CONFSETTING(    0x80, "Disconnected" )
 	PORT_CONFSETTING(    0x00, "Connected" )
@@ -464,7 +495,6 @@ INPUT_PORTS_END
 
 void st25_state::machine_start()
 {
-	save_item(NAME(m_okidata));
 	save_item(NAME(m_service));
 	save_item(NAME(m_service_data));
 	save_item(NAME(m_service_clock));
@@ -483,8 +513,10 @@ void st25_state::st25_1(machine_config &config)
 	m_maincpu->set_addrmap(AS_IO, &st25_state::io_map);
 	m_maincpu->set_addrmap(AS_PROGRAM, &st25_state::program_map_st25_1);
 
-	m_maincpu->p1_in_cb().set_ioport("SERVICE"); // P17: service keyboard present (active low)
-	m_maincpu->p2_out_cb().set(FUNC(st25_state::p2_w));
+	// P13 reads the MSM6376's /BUSY and P17 senses the service keyboard.
+	m_maincpu->set_p1_input_mask(0xf8);
+	m_maincpu->p1_in_cb().set_ioport("SERVICE");
+	m_maincpu->p2_out_cb().set(m_oki, FUNC(okim6376_device::write));
 	m_maincpu->txd_handler<0>().set(FUNC(st25_state::service_data_w));
 	m_maincpu->txd_handler<1>().set(FUNC(st25_state::board_data_w));
 	m_maincpu->sck_out_cb().set(FUNC(st25_state::service_clock_w));
@@ -949,12 +981,12 @@ GAME(1995, blizzard,  0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löw
 GAME(1995, tango,     0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Tango",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1996, tobago,    0,     st25_1, st25, st25_state, empty_init, ROT0, "Bergmann", "Tobago",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1997, ballermn,  0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Ballermann 6",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAMEL(1998, arenau,    0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_arenau)
+GAMEL(1998, arenau,    0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_arenau)
 GAME(1998, cttower,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "City Tower",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, jamaica,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, majesto,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Majesto",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, purpurr,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Pur Pur Royal",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAMEL(1999, cashcas,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_cashcas) // Program identifies itself as NSM/CASHCASINO M2050:990428
+GAMEL(1999, cashcas,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_cashcas) // Program identifies itself as NSM/CASHCASINO M2050:990428
 GAME(1999, robin,     0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Robin",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2000, bgaction,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Big Action 3000 E", MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2001, stakeoff,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Super Take Off E",  MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
