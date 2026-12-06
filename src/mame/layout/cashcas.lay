@@ -53,12 +53,12 @@
 		<element ref="special"><bounds x="107" y="22" width="49" height="7" /></element>
 		<element ref="credit"><bounds x="182" y="22" width="62" height="7" /></element>
 		<repeat count="3">
-			<param name="n" start="0" increment="1" />
+			<param name="n" start="7" increment="-1" />
 			<param name="x" start="112" increment="13" />
 			<element name="digit~n~" ref="digit"><bounds x="~x~" y="32" width="11" height="18" /></element>
 		</repeat>
 		<repeat count="5">
-			<param name="n" start="3" increment="1" />
+			<param name="n" start="4" increment="-1" />
 			<param name="x" start="182" increment="13" />
 			<element name="digit~n~" ref="digit"><bounds x="~x~" y="32" width="11" height="18" /></element>
 		</repeat>
