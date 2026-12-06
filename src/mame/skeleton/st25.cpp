@@ -243,6 +243,8 @@ public:
 		m_duart(*this, "duart"),
 		m_rs232(*this, "rs232"),
 		m_lcd(*this, "lcd"),
+		m_service_port(*this, "SERVICE"),
+		m_service_keys(*this, { "SERVICE_TOPK", "SERVICE_BOTK" }),
 		m_port16(*this, "PORT16"),
 		m_port17(*this, "PORT17"),
 		m_lamps(*this, "lamps"),
@@ -257,19 +259,21 @@ public:
 
 protected:
 	virtual void machine_start() override ATTR_COLD;
+	virtual void machine_reset() override ATTR_COLD;
 
 private:
 	u16 m_service = 0;
 	bool m_service_data = true;
 	bool m_service_clock = true;
-	bool m_topk = false;
-	bool m_botk = false;
+	bool m_service_lower_bank = false;
 	required_device<v25_device> m_maincpu;
 	required_device<m48t58_device> m_rtc;
 	required_device<okim6376_device> m_oki;
 	required_device<scn2681_device> m_duart;
 	required_device<rs232_port_device> m_rs232;
 	required_device<hd44780_device> m_lcd;
+	required_ioport m_service_port;
+	required_ioport_array<2> m_service_keys;
 	required_ioport m_port16;
 	required_ioport m_port17;
 	required_device<pwm_display_device> m_lamps;
@@ -288,6 +292,8 @@ private:
 	void program_map_st25_3(address_map &map) ATTR_COLD;
 
 	void sound_strobe_w(u8 data);
+	void p0_w(u8 data);
+	u8 service_keys_r();
 	void service_data_w(int state);
 	void board_data_w(int state);
 	void service_clock_w(int state);
@@ -351,6 +357,23 @@ void st25_state::sound_strobe_w(u8 data)
 	m_oki->st_w(1);
 }
 
+void st25_state::p0_w(u8 data)
+{
+	// Both firmwares sample PT with P05 high, then sample it again with P05 low.
+	m_service_lower_bank = !BIT(data, 5);
+}
+
+u8 st25_state::service_keys_r()
+{
+	if (BIT(m_service_port->read(), 7))
+		return 0xff;
+
+	// The firmware takes the keys in the first sample, then masks them
+	// out of the second sample to identify keys from the other bank.
+	const u8 upper = m_service_keys[0]->read();
+	return m_service_lower_bank ? upper & m_service_keys[1]->read() : upper;
+}
+
 void st25_state::service_data_w(int state)
 {
 	m_service_data = state;
@@ -386,9 +409,10 @@ void st25_state::input_clock_w(int state)
 
 void st25_state::loadin_w(u8 data)
 {
-	// The 4021s shift out port 15 first, then 16 and 17. Port 15's two
-	// external inputs are pulled high. The motor controller inputs are TODO.
-	m_input_shift = (0xc0U << 16) | (m_port16->read() << 8) | m_port17->read();
+	// Motor board 25.2, drawing 119596. Port 15 bit 7 is pulled high by
+	// R482, and bits 5 and 6 are pulled high at connector 4H.
+	// TODO: model the PIC16C57 driving bits 0 through 4.
+	m_input_shift = (0xe0U << 16) | (m_port16->read() << 8) | m_port17->read();
 }
 
 void st25_state::service_strobe_w(u8 data)
@@ -396,8 +420,6 @@ void st25_state::service_strobe_w(u8 data)
 	// The data byte is shifted out before the control byte.
 	m_lcd->rs_w(BIT(m_service, 0));
 	// 1 NC
-	m_botk = BIT(m_service, 2);
-	m_topk = BIT(m_service, 3);
 	m_lcd->db_w(m_service >> 8);
 	m_lcd->e_w(BIT(m_service, 4));
 }
@@ -453,24 +475,22 @@ static INPUT_PORTS_START(st25)
 	PORT_CONFSETTING(    0x00, "Connected" )
 
 	PORT_START("SERVICE_TOPK")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_1_PAD) PORT_NAME("1")
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_2_PAD) PORT_NAME("2")
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_3_PAD) PORT_NAME("3")
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_4_PAD) PORT_NAME("4")
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_5_PAD) PORT_NAME("5")
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_6_PAD) PORT_NAME("6")
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_4_PAD) PORT_NAME("4")
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_5_PAD) PORT_NAME("5")
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_6_PAD) PORT_NAME("6")
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_1_PAD) PORT_NAME("1")
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_2_PAD) PORT_NAME("2")
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_3_PAD) PORT_NAME("3")
+	PORT_BIT( 0xc0, IP_ACTIVE_LOW, IPT_UNUSED )
 
 	PORT_START("SERVICE_BOTK")
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_7_PAD) PORT_NAME("7")
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_8_PAD) PORT_NAME("8")
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_9_PAD) PORT_NAME("9")
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_ASTERISK) PORT_NAME("*")
-	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_0_PAD) PORT_NAME("0")
-	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_ENTER_PAD) PORT_NAME("#")
-	PORT_BIT( 0x40, IP_ACTIVE_LOW, IPT_UNUSED )
-	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_ASTERISK) PORT_NAME("*")
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_0_PAD) PORT_NAME("0")
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_ENTER_PAD) PORT_NAME("#")
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_7_PAD) PORT_NAME("7")
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_8_PAD) PORT_NAME("8")
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_9_PAD) PORT_NAME("9")
+	PORT_BIT( 0xc0, IP_ACTIVE_LOW, IPT_UNUSED )
 
 	PORT_START("PORT16")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED )
@@ -498,13 +518,17 @@ void st25_state::machine_start()
 	save_item(NAME(m_service));
 	save_item(NAME(m_service_data));
 	save_item(NAME(m_service_clock));
-	save_item(NAME(m_topk));
-	save_item(NAME(m_botk));
+	save_item(NAME(m_service_lower_bank));
 	save_item(NAME(m_motor_outputs));
 	save_item(NAME(m_board_shift));
 	save_item(NAME(m_output_shift));
 	save_item(NAME(m_input_shift));
 	save_item(NAME(m_input_clock));
+}
+
+void st25_state::machine_reset()
+{
+	m_service_lower_bank = false;
 }
 
 void st25_state::st25_1(machine_config &config)
@@ -516,6 +540,8 @@ void st25_state::st25_1(machine_config &config)
 	// P13 reads the MSM6376's /BUSY and P17 senses the service keyboard.
 	m_maincpu->set_p1_input_mask(0xf8);
 	m_maincpu->p1_in_cb().set_ioport("SERVICE");
+	m_maincpu->p0_out_cb().set(FUNC(st25_state::p0_w));
+	m_maincpu->pt_in_cb().set(FUNC(st25_state::service_keys_r));
 	m_maincpu->p2_out_cb().set(m_oki, FUNC(okim6376_device::write));
 	m_maincpu->txd_handler<0>().set(FUNC(st25_state::service_data_w));
 	m_maincpu->txd_handler<1>().set(FUNC(st25_state::board_data_w));
