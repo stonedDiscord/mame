@@ -33,7 +33,10 @@ EP = DIP-28 EPROM socket
 
 #include "bus/rs232/rs232.h"
 #include "cpu/mcs51/i80c51.h"
-#include "imagedev/printer.h"
+#include "machine/bitmap_printer.h"
+
+#include <algorithm>
+#include <iterator>
 
 namespace {
 
@@ -57,25 +60,36 @@ protected:
 	virtual void machine_reset() override ATTR_COLD;
 
 private:
+	static constexpr unsigned HEADS = 4;
+	static constexpr unsigned CELL_WIDTH = 6;
+	static constexpr unsigned CHARS_PER_HEAD = 6;
+	static constexpr unsigned DOTS_PER_HEAD = CHARS_PER_HEAD * CELL_WIDTH;
+	static constexpr unsigned SCAN_STEPS = HEADS * DOTS_PER_HEAD;
+	static constexpr unsigned FIRST_DOT = 3;
+
+	TIMER_CALLBACK_MEMBER(transport_tick);
+	void finish_scan();
 	uint8_t port1_r();
 	void port1_w(uint8_t data);
 	uint8_t port3_r();
 	void port3_w(uint8_t data);
-	
+
 	void minid_data(address_map &map) ATTR_COLD;
 	void minid_map(address_map &map) ATTR_COLD;
 
 	required_device<mcs51_cpu_device> m_maincpu;
-	required_device<printer_image_device> m_printer;
+	required_device<bitmap_printer_device> m_printer;
 	required_device<rs232_port_device> m_rs232;
 	required_ioport m_bcdswitch;
 	output_finder<> m_motor;
 	output_finder<> m_led;
 
+	emu_timer *m_transport_timer = nullptr;
 	uint8_t m_port1 = 0xff;
 	uint8_t m_port3 = 0xff;
 	uint8_t m_sensor = 0x20;
-
+	uint32_t m_scan_step = 0;
+	bool m_row[SCAN_STEPS]{};
 };
 
 void minid_state::minid_map(address_map &map)
@@ -110,9 +124,12 @@ INPUT_PORTS_END
 
 void minid_state::machine_start()
 {
+	m_transport_timer = timer_alloc(FUNC(minid_state::transport_tick), this);
 	save_item(NAME(m_port1));
 	save_item(NAME(m_port3));
 	save_item(NAME(m_sensor));
+	save_item(NAME(m_scan_step));
+	save_item(NAME(m_row));
 }
 
 void minid_state::machine_reset()
@@ -121,6 +138,19 @@ void minid_state::machine_reset()
 	m_port3 = 0xff;
 	m_motor = 0;
 	m_sensor = 0x20;
+	m_scan_step = 0;
+	m_transport_timer->adjust(attotime::never);
+}
+
+void minid_state::finish_scan()
+{
+	int const y = m_printer->m_ypos;
+	for (unsigned x = 0; x < std::size(m_row); ++x)
+		if (m_row[x])
+			m_printer->draw_pixel(x, y, rgb_t::black());
+
+	m_printer->setheadpos(0, y + 1);
+	m_printer->check_new_page();
 }
 
 uint8_t minid_state::port1_r()
@@ -130,22 +160,62 @@ uint8_t minid_state::port1_r()
 
 void minid_state::port1_w(uint8_t data)
 {
+	if (BIT(m_port1 ^ data, 4))
+	{
+		if (BIT(data, 4) && m_scan_step == FIRST_DOT + SCAN_STEPS - 1)
+			finish_scan();
+		m_motor = !BIT(data, 4);
+		m_sensor = 0x20;
+		m_scan_step = 0;
+		m_transport_timer->adjust(BIT(data, 4) ? attotime::never : attotime::from_msec(1));
+	}
+	else if (!BIT(data, 4) && m_scan_step >= FIRST_DOT)
+	{
+		unsigned const step = m_scan_step - FIRST_DOT;
+		unsigned const head = step % HEADS;
+		unsigned const column = head * DOTS_PER_HEAD + step / HEADS;
+		// At each P1.6 edge the firmware releases P1.0–P1.3, then
+		// pulls the selected head line low to fire a dot.
+		if (BIT(m_port1 & ~data, head))
+			m_row[column] = true;
+	}
 	m_port1 = data;
 	m_led = BIT(data, 7);
+}
 
-	m_motor = !BIT(data, 4);
+TIMER_CALLBACK_MEMBER(minid_state::transport_tick)
+{
+	// Approximate mechanism timing. Pulse the index between scans and
+	// leave time for the firmware to prepare the next glyph row.
+	switch (m_scan_step)
+	{
+	case 0:
+		m_sensor |= 0x20;
+		std::fill(std::begin(m_row), std::end(m_row), false);
+		break;
+	case 1:
+		m_sensor &= ~0x20;
+		break;
+	case FIRST_DOT + SCAN_STEPS - 1:
+		finish_scan();
+		m_scan_step = 0;
+		m_transport_timer->adjust(attotime::from_msec(3));
+		return;
+	default:
+		m_sensor ^= 0x40;
+		break;
+	}
+
+	++m_scan_step;
+	m_transport_timer->adjust(attotime::from_usec(200));
 }
 
 uint8_t minid_state::port3_r()
 {
-	uint8_t data = m_port3;
-
-	// RXD (P3.0)
-	data = (data & ~0x01) | (m_rs232->rxd_r() & 0x01);
-
-	// m_bcdswitch
-
-	return data;
+	// P3.3 and P3.4 select one active-low BCD switch bit on P3.5.
+	unsigned const select = (m_port3 >> 3) & 3;
+	uint8_t const switches = m_bcdswitch->read();
+	return 0xda | (BIT(switches, 4) << 2) | (!BIT(switches, select) << 5) | m_rs232->rxd_r();
 }
 
 void minid_state::port3_w(uint8_t data)
@@ -167,7 +237,9 @@ void minid_state::minid(machine_config &config)
 	m_maincpu->port_in_cb<3>().set(FUNC(minid_state::port3_r));
 	m_maincpu->port_out_cb<3>().set(FUNC(minid_state::port3_w));
 
-	PRINTER(config, m_printer, 0);
+	// Use a 1024-row buffer for the continuous paper roll.
+	BITMAP_PRINTER(config, m_printer, SCAN_STEPS, 1024, 72, 72);
+	m_printer->set_continuous_feed(true);
 
 	RS232_PORT(config, m_rs232, default_rs232_devices, nullptr);
 }
