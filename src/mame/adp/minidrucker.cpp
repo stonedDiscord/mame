@@ -162,29 +162,19 @@ void minid_state::minid(machine_config &config)
 	RS232_PORT(config, m_rs232, default_rs232_devices, nullptr);
 }
 
-ROM_START( minid06 )
+ROM_START( minidr )
 	ROM_REGION( 0x8000, "maincpu", 0 )
-	ROM_LOAD( "mini_drucker_v_0.6.bin", 0x0000, 0x8000, CRC(c478258e) SHA1(d846e20d92254117b2cf652cc90a11de8c9fd6da) )
-ROM_END
-
-ROM_START( minid110 )
-	ROM_REGION( 0x8000, "maincpu", 0 )
-	ROM_LOAD( "mini_drucker_v_1.10.bin", 0x0000, 0x8000, CRC(4b61ee4f) SHA1(e3fd04deb667afedf9b70ac9ce84b185c6240e4a) )
-ROM_END
-
-ROM_START( minid112 )
-	ROM_REGION( 0x8000, "maincpu", 0 )
-	ROM_LOAD( "mini_drucker_v_1.12.bin", 0x0000, 0x8000, CRC(07a3e80f) SHA1(7426cf06cf137ecba4c8044b65faa4a52a5f8484) )
-ROM_END
-
-ROM_START( doppd112 )
-	ROM_REGION( 0x8000, "maincpu", 0 )
-	ROM_LOAD( "mini_drucker_v_1.12_doppeldruck.bin", 0x0000, 0x8000, CRC(5178d065) SHA1(8c8a10795c4dcc0fc653f1a218f4c8eccebb157d) )
+	ROM_DEFAULT_BIOS("doppd112")
+	ROM_SYSTEM_BIOS( 0, "v06", "V 0.6" )
+	ROMX_LOAD( "mini_drucker_v_0.6.bin", 0x0000, 0x8000, CRC(c478258e) SHA1(d846e20d92254117b2cf652cc90a11de8c9fd6da), ROM_BIOS(0) )
+	ROM_SYSTEM_BIOS( 1, "v110", "V 1.10" )
+	ROMX_LOAD( "mini_drucker_v_1.10.bin", 0x0000, 0x8000, CRC(4b61ee4f) SHA1(e3fd04deb667afedf9b70ac9ce84b185c6240e4a), ROM_BIOS(1) )
+	ROM_SYSTEM_BIOS( 2, "v112", "V 1.12" )
+	ROMX_LOAD( "mini_drucker_v_1.12.bin", 0x0000, 0x8000, CRC(836beb99) SHA1(a847c9ee6f6e9173fa8d2fd9b75089128d5baecd), ROM_BIOS(2) )
+	ROM_SYSTEM_BIOS( 3, "doppd112", "V 1.12 Doppeldruck" )
+	ROMX_LOAD( "mini_drucker_v_1.12_doppeldruck.bin", 0x0000, 0x8000, CRC(69551c40) SHA1(92513716555ac48000b0fe8cba394dd7f22e10e8), ROM_BIOS(3) )
 ROM_END
 
 } // anonymous namespace
 
-GAME( 1992, minid06,  doppd112, minid, minid, minid_state, empty_init, ROT0, "ADP", "Mini-Drucker (V 0.6)",              MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
-GAME( 1992, minid110, doppd112, minid, minid, minid_state, empty_init, ROT0, "ADP", "Mini-Drucker (V 1.10)",             MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
-GAME( 1992, minid112, doppd112, minid, minid, minid_state, empty_init, ROT0, "ADP", "Mini-Drucker (V 1.12)",             MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
-GAME( 1992, doppd112,        0, minid, minid, minid_state, empty_init, ROT0, "ADP", "Mini-Drucker (V 1.12 Doppeldruck)", MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
+SYST( 1992, minidr, 0, 0, minid, minid, minid_state, empty_init, "ADP", "Mini-Drucker", MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
