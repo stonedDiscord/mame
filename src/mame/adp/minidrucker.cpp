@@ -153,6 +153,33 @@ void minid_state::finish_scan()
 	m_printer->check_new_page();
 }
 
+TIMER_CALLBACK_MEMBER(minid_state::transport_tick)
+{
+	// Approximate mechanism timing. Pulse the index between scans and
+	// leave time for the firmware to prepare the next glyph row.
+	switch (m_scan_step)
+	{
+	case 0:
+		m_sensor |= 0x20;
+		std::fill(std::begin(m_row), std::end(m_row), false);
+		break;
+	case 1:
+		m_sensor &= ~0x20;
+		break;
+	case FIRST_DOT + SCAN_STEPS - 1:
+		finish_scan();
+		m_scan_step = 0;
+		m_transport_timer->adjust(attotime::from_msec(3));
+		return;
+	default:
+		m_sensor ^= 0x40;
+		break;
+	}
+
+	++m_scan_step;
+	m_transport_timer->adjust(attotime::from_usec(200));
+}
+
 uint8_t minid_state::port1_r()
 {
 	return 0x9f | m_sensor;
@@ -181,33 +208,6 @@ void minid_state::port1_w(uint8_t data)
 	}
 	m_port1 = data;
 	m_led = BIT(data, 7);
-}
-
-TIMER_CALLBACK_MEMBER(minid_state::transport_tick)
-{
-	// Approximate mechanism timing. Pulse the index between scans and
-	// leave time for the firmware to prepare the next glyph row.
-	switch (m_scan_step)
-	{
-	case 0:
-		m_sensor |= 0x20;
-		std::fill(std::begin(m_row), std::end(m_row), false);
-		break;
-	case 1:
-		m_sensor &= ~0x20;
-		break;
-	case FIRST_DOT + SCAN_STEPS - 1:
-		finish_scan();
-		m_scan_step = 0;
-		m_transport_timer->adjust(attotime::from_msec(3));
-		return;
-	default:
-		m_sensor ^= 0x40;
-		break;
-	}
-
-	++m_scan_step;
-	m_transport_timer->adjust(attotime::from_usec(200));
 }
 
 uint8_t minid_state::port3_r()
