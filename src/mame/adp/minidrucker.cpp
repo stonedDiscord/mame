@@ -72,8 +72,8 @@ private:
 	output_finder<> m_motor;
 	output_finder<> m_led;
 
-	uint8_t m_port1 = 0x00;
-	uint8_t m_port3 = 0x00;
+	uint8_t m_port1 = 0xff;
+	uint8_t m_port3 = 0xff;
 
 };
 
@@ -115,8 +115,8 @@ void minid_state::machine_start()
 
 void minid_state::machine_reset()
 {
-	m_port1 = 0x00;
-	m_port3 = 0x00;
+	m_port1 = 0xff;
+	m_port3 = 0xff;
 }
 
 uint8_t minid_state::port1_r()
