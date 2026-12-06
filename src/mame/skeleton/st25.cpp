@@ -245,6 +245,7 @@ public:
 		m_lcd(*this, "lcd"),
 		m_service_port(*this, "SERVICE"),
 		m_service_keys(*this, { "SERVICE_TOPK", "SERVICE_BOTK" }),
+		m_port15(*this, "PORT15"),
 		m_port16(*this, "PORT16"),
 		m_port17(*this, "PORT17"),
 		m_lamps(*this, "lamps"),
@@ -274,6 +275,7 @@ private:
 	required_device<hd44780_device> m_lcd;
 	required_ioport m_service_port;
 	required_ioport_array<2> m_service_keys;
+	required_ioport m_port15;
 	required_ioport m_port16;
 	required_ioport m_port17;
 	required_device<pwm_display_device> m_lamps;
@@ -409,10 +411,7 @@ void st25_state::input_clock_w(int state)
 
 void st25_state::loadin_w(u8 data)
 {
-	// Motor board 25.2, drawing 119596. Port 15 bit 7 is pulled high by
-	// R482, and bits 5 and 6 are pulled high at connector 4H.
-	// TODO: model the PIC16C57 driving bits 0 through 4.
-	m_input_shift = (0xe0U << 16) | (m_port16->read() << 8) | m_port17->read();
+	m_input_shift = (m_port15->read() << 16) | (m_port16->read() << 8) | m_port17->read();
 }
 
 void st25_state::service_strobe_w(u8 data)
@@ -491,6 +490,16 @@ static INPUT_PORTS_START(st25)
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_8_PAD) PORT_NAME("8")
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_KEYPAD) PORT_CODE(KEYCODE_9_PAD) PORT_NAME("9")
 	PORT_BIT( 0xc0, IP_ACTIVE_LOW, IPT_UNUSED )
+
+	PORT_START("PORT15") // Motor board 25.2, drawing 119596
+	PORT_BIT( 0x1f, IP_ACTIVE_HIGH, IPT_UNUSED ) // TODO: PIC16C57 return lines
+	PORT_CONFNAME( 0x20, 0x20, "Port 15 Bit 5 (4H Pin 3)" )
+	PORT_CONFSETTING(    0x20, "High" )
+	PORT_CONFSETTING(    0x00, "Low" )
+	PORT_CONFNAME( 0x40, 0x40, "Port 15 Bit 6 (4H Pin 1)" )
+	PORT_CONFSETTING(    0x40, "High" )
+	PORT_CONFSETTING(    0x00, "Low" )
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED ) // R482 pull-up
 
 	PORT_START("PORT16")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNUSED )
