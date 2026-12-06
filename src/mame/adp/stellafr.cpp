@@ -103,7 +103,7 @@ Connectors:
 #include "sound/dac.h"
 #include "speaker.h"
 
-#define VERBOSE 1
+//#define VERBOSE 1
 #include "logmacro.h"
 
 #include "stellafr.lh"
@@ -228,60 +228,39 @@ private:
 	required_shared_ptr<uint16_t> m_nvram_data;
 	required_device<ad7224_device> m_dac;
 	required_device<adp_bus_device> m_service;
-	output_finder<8> m_digits;
-	output_finder<32> m_dbg;
-	output_finder<5> m_anzled;
-	output_finder<2> m_magnet;
-	output_finder<16, 12> m_lamps;
+	output_finder<8> m_digits;   // the 8 in-machine digits (Sonderspiele + Münzspeicher)
+	output_finder<32> m_dbg;     // raw reconstruction (4 fields x 8) for the debug grid
+	output_finder<5> m_anzled;   // coin-accept LEDs (0,10/1/2/5 DM) + Freispiele
+	output_finder<2> m_magnet;   // coin diverter magnets L/R
+	output_finder<16, 12> m_lamps; // P12 rows 0-7, P13 rows 8-15; LS0-LS11
 	output_finder<2> m_leds;
 	required_ioport m_in0;
 
-	uint16_t m_out_ma1;
-	uint16_t m_out_ma2;
-	uint16_t m_out_me;
-	uint16_t m_out_data3;
-	uint8_t m_out_anz1;
-	uint16_t m_out_mux1;
-	uint8_t m_out_anz2;
-	uint16_t m_out_mux2;
-	uint8_t m_out_aw1;
-	uint8_t m_out_aw2;
-
-	uint8_t m_in_li1;
-	uint8_t m_in_emp1;
-	uint8_t m_in_ma;
-	uint8_t m_in_st;
-	uint8_t m_in_t1;
-	uint8_t m_in_t2;
-	uint8_t m_in_emp2;
-	uint8_t m_in_li2;
-
-	uint8_t m_ma1;
-	uint8_t m_ma2;
-	uint8_t m_me;
-	uint8_t m_data3;
-	uint8_t m_anz1;
-	uint16_t m_mux1;
-	uint8_t m_anz2;
+	// 74HC4094 serial shift-register chains (U1).  One bit per chain is
+	// clocked in on every write to the data port (0x800101 / mux_w).
+	uint16_t m_ma1;
+	uint16_t m_ma2;
+	uint16_t m_me;
+	uint16_t m_data3;
+	uint8_t m_anz1;  // main 7seg segment chain (one segment line over 8 digits)
+	uint16_t m_mux1; // lamp columns + 3-bit mux select + inhibit
+	uint8_t m_anz2;  // second 7seg segment chain
 	uint16_t m_mux2;
 
-	uint8_t m_strobe;
-	uint8_t m_anz_bank;
-	uint8_t m_anz_cycle;
-	uint8_t m_anz_prevpos;
-	uint8_t m_seg[4][8];
+	uint8_t m_strobe;        // last value written to the strobe/control port (mux2_w)
+	uint8_t m_anz_bank;      // which of the two ANZ banks per scan step (0/1)
+	uint8_t m_anz_cycle;     // field pair: 0 = modules 0/1, 1 = modules 2/3
+	uint8_t m_anz_prevpos;   // previous step's position-in-cycle (to detect wrap)
+	uint8_t m_seg[4][8];     // assembled segment data per field/digit (board bit order)
 
 	uint8_t mux_r();
-	void anz_w(bool second, uint8_t data);
-	void aw_w(bool second, bool data);
 	void mux_w(uint8_t data);
 	void mux2_w(uint8_t data);
-	void st_w(uint16_t data);
 	void anz_strobe();
 	static uint8_t seg_remap(int field, uint8_t s);
 	void duart_output_w(uint8_t data);
 	void ay8910_portb_w(uint8_t data);
-	void lamp_w(bool second, uint8_t row, uint16_t data);
+	void lamps_w(uint8_t row, uint16_t data);
 
 	void mem_map_tk(address_map &map) ATTR_COLD;
 	void mem_map_rtc(address_map &map) ATTR_COLD;
@@ -290,35 +269,38 @@ private:
 	void common(machine_config &config) ATTR_COLD;
 };
 
-void stellafr_state::anz_w(bool second, uint8_t data)
+
+uint8_t stellafr_state::mux_r()
 {
-	LOG("ANZ %02x\n", data);
+	bool li = false;
+	bool emp = false;
+	bool ma = false;
+	bool const st = m_service->data_r();
+	bool t = false; // main buttons in
+	bool t2 = false;
+	bool emp2 = false;
+	bool li2 = false;
+
+	uint8_t data = 0x00;
+
+	if (li)   data |= (1 << U10_OUTLI1);
+	if (emp)  data |= (1 << U10_OUTEMP1);
+	if (ma)   data |= (1 << U10_OUTMA);
+	if (st)   data |= (1 << U10_OUTST);
+	if (t)    data |= (1 << U10_OUTT1);
+	if (t2)   data |= (1 << U10_OUTT2);
+	if (emp2) data |= (1 << U10_OUTEMP2);
+	if (li2)  data |= (1 << U10_OUTLI2);
+
+	return data;
 }
 
-void stellafr_state::aw_w(bool second, bool data)
+void stellafr_state::lamps_w(uint8_t row, uint16_t data)
 {
-	if (second)
-		m_out_aw2 = (m_out_aw2 << 1) | data;
-	else
-		m_out_aw1 = (m_out_aw1 << 1) | data;
-}
-
-void stellafr_state::lamp_w(bool second, uint8_t row, uint16_t data)
-{
-	if (row > 7)
-		return; // inhibit flag set
-	uint8_t lrow = (row & 0x07) + (second ? 8 : 0);
-	for (int i = 0; i < 12; i++)
-	{
-		bool lamp_value = BIT(data, i);
-		m_lamps[lrow][i] = lamp_value;
-	}
-
-}
-
-void stellafr_state::st_w(uint16_t data)
-{
-	LOG("ST %04x\n",data);
+	// Each Serienplan board has twelve LS outputs and three binary LZ selects
+	// in its U10/U9 shift-register chain.  Cabinet wiring belongs in the layout.
+	for (int column = 0; column < 12; column++)
+		m_lamps[row][column] = BIT(data, column);
 }
 
 void stellafr_state::mux_w(uint8_t data)
@@ -327,6 +309,8 @@ void stellafr_state::mux_w(uint8_t data)
 	// each of the eight 74HC4094 shift-register chains (U1).  The display and
 	// lamp data the ROM streams through here is built up over successive writes
 	// and committed to the outputs by the strobe lines on mux2_w.
+	// anz goes into one 74hc4094
+	// mux has 2 chained for lamp cols 0 - 11, 3 bits for lz encoded and EnSDAp
 	// Approximate the board-generated nTaktDist pulse once per data write.
 	m_service->data_w(BIT(data, U1_1MA));
 	m_service->clock_w(0);
@@ -342,58 +326,51 @@ void stellafr_state::mux_w(uint8_t data)
 	m_mux2  = (m_mux2  << 1) | BIT(data, U1_MUX2);
 }
 
-uint8_t stellafr_state::mux_r()
-{
-	bool li = false;
-	bool emp = false;
-	bool ma = false;
-	bool const st = m_service->data_r();
-	bool t = false;
-	bool t2 = false;
-	bool emp2 = false;
-	bool li2 = false;
-
-	uint8_t data = 0x00;
-
-	if (li)   data |= (1 << U10_OUTLI);
-	if (emp)  data |= (1 << U10_OUTEMP);
-	if (ma)   data |= (1 << U10_OUTMA);
-	if (st)   data |= (1 << U10_OUTST);
-	if (t)    data |= (1 << U10_OUTT);
-	if (t2)   data |= (1 << U10_OUTT2);
-	if (emp2) data |= (1 << U10_EMP2);
-	if (li2)  data |= (1 << U10_LI2);
-
-	return data;
-}
-
 uint8_t stellafr_state::seg_remap(int field, uint8_t s)
 {
 	// Each display module is wired with a different segment order; the ROM
-	// compensates with a per-module font table. Convert the board's bit order
-	// back to the layout's led7seg order (bit0=a .. bit6=g).
+	// compensates with a per-module font table.  Convert the board's bit order
+	// back to the layout's led7seg order (bit0=a .. bit6=g).  The two orders were
+	// solved from the ROM font tables (0x18c16 for modules 0/2, 0x18cf6 for 1/3).
+	//                          dp g f e d c b a
 	if (field & 1)
+		// modules 1 & 3 (fonts D/C)
 		return bitswap<8>(s, 0, 4, 1, 6, 5, 7, 3, 2);
 	else
+		// modules 0 & 2 (fonts B/A)
 		return bitswap<8>(s, 7, 3, 4, 2, 1, 0, 6, 5);
 }
 
 void stellafr_state::anz_strobe()
 {
+	// The ANZ 74HC4094 strobe (bit 4 of mux2_w) has pulsed after a bank of eight
+	// data writes: m_anz1 now holds one segment line as a bitmask over the eight
+	// digit positions of one module (the buffer is transposed, buf[digit+8*seg]).
+	//
+	// Everything needed to place this segment line comes from the bus alone:
+	//  - The MUX1 shift chain carries a 3-bit "lz" position select in its top
+	//    bits (the same select that picks the lamp row).  After bank 0 it sits in
+	//    bits 4-7; after bank 1 it has shifted up to bits 12-15.
+	//  - (select & 7) runs 7,6,5,4,3,2,1,0 across the 8 steps of one scan cycle;
+	//    the high half (7..4) is the even module of the pair, the low half (3..0)
+	//    the odd module.  The scan does two cycles per frame (one per module
+	//    pair); the pair itself isn't encoded on the bus, so it is tracked by
+	//    counting select wraps (m_anz_cycle).  m_anz_bank is re-synced from the
+	//    ENMUX strobe in mux2_w.
 	int const sel = m_anz_bank ? ((m_mux1 >> 12) & 0x0f) : ((m_mux1 >> 4) & 0x0f);
-	int const pos = 7 - (sel & 0x07);
+	int const pos = 7 - (sel & 0x07);          // 0..7 position within a scan cycle
 	int const field_parity = (pos >= 4) ? 1 : 0;
 	int const segpair = pos & 0x03;
 
 	if (m_anz_bank == 0)
 	{
-		if (pos == 0 && m_anz_prevpos == 7)
+		if (pos == 0 && m_anz_prevpos == 7)    // true select wrap 7->0: next module pair
 			m_anz_cycle ^= 1;
 		m_anz_prevpos = pos;
 	}
 
 	int const field = (m_anz_cycle << 1) | field_parity;
-	int const seg = segpair * 2 + m_anz_bank;
+	int const seg   = segpair * 2 + m_anz_bank;
 
 	for (int d = 0; d < 8; d++)
 	{
@@ -402,9 +379,17 @@ void stellafr_state::anz_strobe()
 		else
 			m_seg[field][d] &= ~(1 << seg);
 
+		// raw reconstruction for the debug grid (mask off the constant marker bit
+		// fonts B/C keep set, which is not actually a segment)
 		m_dbg[field * 8 + d] = seg_remap(field, m_seg[field][d]) & 0x7f;
 	}
 
+	// Drive the 8 in-machine digits (m_digits[n] = Anzeigestelle n of the
+	// Fehlertabelle: Münzspeicher = 0..4, Sonderspiele = 5..7).  The exact
+	// source of each is taken from the ROM position tables DAT_0001c724 (digit
+	// offset) / DAT_0001c725 (buffer-field selector 0/0x40/0x80/0xc0 ->
+	// field 0/1/2/3); text is stored right-aligned so the position index runs
+	// high->low across the characters.
 	struct panel_digit
 	{
 		uint8_t field;
@@ -412,46 +397,55 @@ void stellafr_state::anz_strobe()
 	};
 	static constexpr panel_digit panel[8] =
 	{
-		{ 2, 4 },
-		{ 1, 2 },
-		{ 3, 2 },
-		{ 0, 2 },
-		{ 2, 2 },
-		{ 1, 4 },
-		{ 3, 4 },
-		{ 0, 4 },
+		// Münzspeicher field (logical field 0): "FOUL"/"F_AA" right-aligned
+		{ 2, 4 }, // digit0  Anz0 (rightmost, blank/units)
+		{ 1, 2 }, // digit1  Anz1  small  (L)
+		{ 3, 2 }, // digit2  Anz2  big    (U)
+		{ 0, 2 }, // digit3  Anz3  big    (O)
+		{ 2, 2 }, // digit4  Anz4  big    (F)
+		// Sonderspiele / Serien counter (logical field 1): offset 4 of f1/f3/f0
+		{ 1, 4 }, // digit5  Anz5 (right)
+		{ 3, 4 }, // digit6  Anz6
+		{ 0, 4 }, // digit7  Anz7 (left)
 	};
 	for (int i = 0; i < 8; i++)
 		m_digits[i] = seg_remap(panel[i].field, m_seg[panel[i].field][panel[i].position]) & 0x7f;
 
+	// A further 74HC4094 sits in the same ANZ (bit 4) chain at buffer offset 3
+	// (not a digit - it never appears in the DAT_0001c724 position table).  Its
+	// eight outputs are, per the Anzeigenplatine (4522/030201):
+	//   bit0=0,10DM  bit1=1DM  bit2=2DM  bit3=5DM  (coin-accept LEDs)
+	//   bit4=Magnet L  bit5=Magnet R  bit6=NC  bit7=Freispiele LED
 	uint8_t const aux = m_seg[3][3];
-	m_anzled[0] = BIT(aux, 0);
-	m_anzled[1] = BIT(aux, 1);
-	m_anzled[2] = BIT(aux, 2);
-	m_anzled[3] = BIT(aux, 3);
-	m_anzled[4] = BIT(aux, 7);
-	m_magnet[0] = BIT(aux, 4);
-	m_magnet[1] = BIT(aux, 5);
+	m_anzled[0] = BIT(aux, 0); // 0,10 DM
+	m_anzled[1] = BIT(aux, 1); // 1 DM
+	m_anzled[2] = BIT(aux, 2); // 2 DM
+	m_anzled[3] = BIT(aux, 3); // 5 DM
+	m_anzled[4] = BIT(aux, 7); // Freispiele
+	m_magnet[0] = BIT(aux, 4); // Magnet L
+	m_magnet[1] = BIT(aux, 5); // Magnet R
 
-	m_anz_bank ^= 1;
-}
+	m_anz_bank ^= 1; // the two banks alternate; re-synced by the ENMUX edge
 }
 
 void stellafr_state::mux2_w(uint8_t data)
 {
-	// The ENMUX falling edge re-aligns the display-bank counter; rising edges
-	// latch lamp rows from the serial chains.
-	if (!BIT(data, 5) && BIT(m_strobe, 5))
+	// Strobe/control port (U17 Y3, 0x8000c1).  The ROM (FUN_00001068) clocks a
+	// bank of eight data bytes into mux_w and then pulses bit 4 to latch the
+	// ANZ 74HC4094; bit 5 (ENMUX) frames the scan and latches the lamp column.
+	// The ENMUX line falls just before the first ANZ bank of each scan step, so
+	// its falling edge re-aligns the bank counter.
+	if (!BIT(data, U5_ENMUX1) && BIT(m_strobe, U5_ENMUX1))
 		m_anz_bank = 0;
 
-	if (BIT(data, 4) && !BIT(m_strobe, 4))
+	if (BIT(data, U5_ENANZ1) && !BIT(m_strobe, U5_ENANZ1))
 		anz_strobe();
 
-	if (BIT(data, 5) && !BIT(m_strobe, 5))
-		lamp_w(false, (m_mux1 >> 12) & 7, m_mux1);
+	if (BIT(data, U5_ENMUX1) && !BIT(m_strobe, U5_ENMUX1) && !BIT(m_mux1, 15))
+		lamps_w(BIT(m_mux1, 12, 3), m_mux1);
 
-	if (BIT(data, 7) && !BIT(m_strobe, 7))
-		lamp_w(true, (m_mux2 >> 12) & 7, m_mux2);
+	if (BIT(data, U5_ENMUX2) && !BIT(m_strobe, U5_ENMUX2) && !BIT(m_mux2, 15))
+		lamps_w(8 + BIT(m_mux2, 12, 3), m_mux2);
 
 	m_service->enable_w(BIT(data, U5_ENANZ1));
 	m_strobe = data;
@@ -510,24 +504,6 @@ void stellafr_state::fc7_map(address_map &map)
 
 void stellafr_state::machine_start()
 {
-	save_item(NAME(m_out_ma1));
-	save_item(NAME(m_out_ma2));
-	save_item(NAME(m_out_me));
-	save_item(NAME(m_out_data3));
-	save_item(NAME(m_out_anz1));
-	save_item(NAME(m_out_mux1));
-	save_item(NAME(m_out_anz2));
-	save_item(NAME(m_out_mux2));
-	save_item(NAME(m_out_aw1));
-	save_item(NAME(m_out_aw2));
-	save_item(NAME(m_in_li1));
-	save_item(NAME(m_in_emp1));
-	save_item(NAME(m_in_ma));
-	save_item(NAME(m_in_st));
-	save_item(NAME(m_in_t1));
-	save_item(NAME(m_in_t2));
-	save_item(NAME(m_in_emp2));
-	save_item(NAME(m_in_li2));
 	save_item(NAME(m_ma1));
 	save_item(NAME(m_ma2));
 	save_item(NAME(m_me));
@@ -545,7 +521,6 @@ void stellafr_state::machine_start()
 
 void stellafr_state::machine_reset()
 {
-	m_out_mux1 = 0;
 	m_ma1 = 0;
 	m_ma2 = 0;
 	m_me = 0;
