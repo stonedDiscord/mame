@@ -74,6 +74,7 @@ private:
 
 	uint8_t m_port1 = 0xff;
 	uint8_t m_port3 = 0xff;
+	uint8_t m_sensor = 0x20;
 
 };
 
@@ -111,19 +112,19 @@ void minid_state::machine_start()
 {
 	save_item(NAME(m_port1));
 	save_item(NAME(m_port3));
+	save_item(NAME(m_sensor));
 }
 
 void minid_state::machine_reset()
 {
 	m_port1 = 0xff;
 	m_port3 = 0xff;
+	m_sensor = 0x20;
 }
 
 uint8_t minid_state::port1_r()
 {
-	uint8_t data = m_port1;
-
-	return data;
+	return 0x9f | m_sensor;
 }
 
 void minid_state::port1_w(uint8_t data)
