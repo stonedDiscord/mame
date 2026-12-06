@@ -131,12 +131,13 @@ void v25_common_device::pmc0_w(uint8_t d)
 
 uint8_t v25_common_device::p1_r()
 {
-	// P1 is combined with the interrupt lines
-	return ((m_p1_in() & 0xf0)
-			| (m_nmi_state     ? 0x00 : 0x01)
+	// P10-P13 share the interrupt pins. A driver can provide their pin levels
+	// through the port callback when the pins are polled as general inputs.
+	const uint8_t interrupt_pins = (m_nmi_state ? 0x00 : 0x01)
 			| (m_intp_state[0] ? 0x00 : 0x02)
 			| (m_intp_state[1] ? 0x00 : 0x04)
-			| (m_intp_state[2] ? 0x00 : 0x08));
+			| (m_intp_state[2] ? 0x00 : 0x08);
+	return (m_p1_in() & m_p1_input_mask) | (interrupt_pins & ~m_p1_input_mask);
 }
 
 void v25_common_device::p1_w(uint8_t d)

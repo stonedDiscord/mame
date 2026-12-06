@@ -29,6 +29,7 @@ class v25_common_device : public cpu_device, public nec_disassembler::config
 public:
 	// configuration helpers
 	void set_decryption_table(const uint8_t *decryption_table) { m_v25v35_decryptiontable = decryption_table; }
+	void set_p1_input_mask(uint8_t mask) { m_p1_input_mask = mask; }
 
 	auto sck_out_cb() { return m_sck_out.bind(); }
 	auto rxclk_out_cb() { return m_rxclk_out.bind(); }
@@ -196,6 +197,7 @@ private:
 	devcb_write_line m_rxclk_out;
 	devcb_read8 m_p0_in;
 	devcb_read8 m_p1_in;
+	uint8_t m_p1_input_mask = 0xf0;
 	devcb_read8 m_p2_in;
 
 	devcb_write8 m_p0_out;
