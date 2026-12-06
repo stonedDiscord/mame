@@ -220,7 +220,8 @@ public:
 		m_zlk(*this, "zlk"),
 		m_dac(*this, "dac"),
 		m_digits(*this, "digit%u", 0U),
-		m_lamps(*this, "lamp%u%u", 0U, 0U),
+		m_dbg(*this, "dbg%u", 0U),
+		m_lamps(*this, "lamp%u_%u", 0U, 0U),
 		m_leds(*this, "led%u", 0U),
 		m_in0(*this, "IN0")
 	{ }
@@ -240,6 +241,7 @@ private:
 	required_device<zulassungskarte2_device> m_zlk;
 	required_device<ad7224_device> m_dac;
 	output_finder<8> m_digits;
+	output_finder<32> m_dbg;
 	output_finder<16,12> m_lamps;
 	output_finder<2> m_leds;
 	required_ioport m_in0;
@@ -249,16 +251,22 @@ private:
 	uint16_t gpt_port_r();
 	void gpt_port_w(offs_t offset, uint16_t data, uint16_t mem_mask = ~0);
 
-	uint16_t m_out_ma1;
-	uint16_t m_out_ma2;
-	uint16_t m_out_me;
-	uint16_t m_out_data3;
-	uint8_t m_out_anz1;
-	uint16_t m_out_mux1;
-	uint8_t m_out_anz2;
-	uint16_t m_out_mux2;
-	uint8_t m_out_aw1;
-	uint8_t m_out_aw2;
+	uint16_t m_out_ma1 = 0;
+	uint16_t m_out_ma2 = 0;
+	uint16_t m_out_me = 0;
+	uint16_t m_out_data3 = 0;
+	uint8_t m_out_anz1 = 0;
+	uint16_t m_out_mux1 = 0;
+	uint8_t m_out_anz2 = 0;
+	uint16_t m_out_mux2 = 0;
+	uint8_t m_out_aw1 = 0;
+	uint8_t m_out_aw2 = 0;
+
+	uint8_t m_strobe = 0;
+	uint8_t m_anz_bank = 0;
+	uint8_t m_anz_cycle = 0;
+	int m_anz_prevpos = -1;
+	uint8_t m_segments[4][8]{};
 
 	uint8_t m_in_li1 = 0;
 	uint8_t m_in_emp1 = 0;
@@ -270,7 +278,8 @@ private:
 	uint8_t m_in_li2 = 0;
 
 	uint8_t mux_r();
-	void anz_w(bool second, uint8_t data);
+	void anz_strobe();
+	void update_digits();
 	void aw_w(bool second, bool data);
 	void mux_w(uint8_t data);
 	void mux2_w(uint8_t data);
@@ -286,7 +295,7 @@ private:
 	uint8_t m_sound_mode = 0, m_sound_bits = 0, m_sound_byte = 0;
 	uint8_t m_sound_reply = 0, m_sound_ident = 0;
 	void ay8910_portb_w(uint8_t data);
-	void lamp_w(bool second, uint8_t row, uint16_t data);
+	void lamp_w(bool second, uint16_t data);
 
 	void fstation_hd63484_map(address_map &map) ATTR_COLD;
 	void funland_mem(address_map &map) ATTR_COLD;
@@ -299,9 +308,53 @@ private:
 };
 
 
-void datenbank_state::anz_w(bool second, uint8_t data)
+void datenbank_state::anz_strobe()
 {
-	LOG("ANZ %02x\n",data);
+	// Each latch transfers one segment line across eight positions. MUX1
+	// carries the scan select in the first byte of each two-byte scan step.
+	int const position = 7 - BIT(m_out_mux1, m_anz_bank ? 12 : 4, 3);
+	if (!m_anz_bank)
+	{
+		if (position == 0 && m_anz_prevpos == 7)
+			m_anz_cycle ^= 1;
+		m_anz_prevpos = position;
+	}
+
+	int const field = 2 * m_anz_cycle + BIT(position, 2);
+	uint8_t const segment = 1 << (2 * (position & 3) + m_anz_bank);
+	for (int digit = 0; digit < 8; ++digit)
+	{
+		uint8_t &segments = m_segments[field][digit];
+		segments = (segments & ~segment) | (BIT(m_out_anz1, 7 - digit) ? segment : 0);
+	}
+
+	m_anz_bank ^= 1;
+	update_digits();
+}
+
+void datenbank_state::update_digits()
+{
+	// Showdown's position table at $43e6e lists the buffer offset and
+	// field selector for each digit, starting with the rightmost digit
+	// of each counter. Convert the ROM's two font wirings to a-g order.
+	static constexpr int fields[] = { 2, 1, 3, 0, 2, 1, 3, 0 };
+	static constexpr int positions[] = { 6, 5, 5, 5, 5, 6, 6, 6 };
+
+	uint8_t decoded[4][8];
+	for (int field = 0; field < 4; ++field)
+	{
+		for (int position = 0; position < 8; ++position)
+		{
+			uint8_t const segments = m_segments[field][position];
+			decoded[field][position] = BIT(field, 0)
+				? bitswap<7>(segments, 4, 1, 6, 5, 7, 3, 2)
+				: bitswap<7>(segments, 3, 4, 2, 1, 0, 6, 5);
+			m_dbg[field * 8 + position] = decoded[field][position];
+		}
+	}
+
+	for (int digit = 0; digit < 8; ++digit)
+		m_digits[digit] = decoded[fields[digit]][positions[digit]];
 }
 
 void datenbank_state::aw_w(bool second, bool data)
@@ -312,16 +365,13 @@ void datenbank_state::aw_w(bool second, bool data)
 		m_out_aw1 = (m_out_aw1 << 1) | data;
 }
 
-void datenbank_state::lamp_w(bool second, uint8_t row, uint16_t data)
+void datenbank_state::lamp_w(bool second, uint16_t data)
 {
-	if (row > 7)
-		return; // inhibit flag set
-	uint8_t lrow = (row & 0x07) + (second ? 8 : 0);
-	for (int i = 0; i < 12; i++)
-	{
-		bool lamp_value = BIT(data, i);
-		m_lamps[lrow][i] = lamp_value;
-	}
+	// LS0-LS11 are followed by the three LZ address bits and EnSDAp.
+	// Showdown sends lamp data with EnSDAp set, so it cannot qualify the latch.
+	unsigned const row = BIT(data, 12, 3) + (second ? 8 : 0);
+	for (int column = 0; column < 12; ++column)
+		m_lamps[row][column] = BIT(data, column);
 }
 
 void datenbank_state::st_w(uint16_t data)
@@ -329,7 +379,7 @@ void datenbank_state::st_w(uint16_t data)
 	LOG("ST %04x\n",data);
 }
 
-void datenbank_state::mux_w(uint8_t data)
+void datenbank_state::mux2_w(uint8_t data)
 {
 	bool enme1  = BIT(data,U5_EN1ME);
 	bool enme2  = BIT(data,U5_EN2ME);
@@ -337,7 +387,6 @@ void datenbank_state::mux_w(uint8_t data)
 	bool aw2    = BIT(data,U5_AW2);
 	bool enanz1 = BIT(data,U5_ENANZ1); //enable 7seg
 	bool enmux1 = BIT(data,U5_ENMUX1); //enable lamps/buttons
-	bool enanz2 = BIT(data,U5_ENANZ2);
 	bool enmux2 = BIT(data,U5_ENMUX2);
 
 	if (enme1)
@@ -358,27 +407,31 @@ void datenbank_state::mux_w(uint8_t data)
 	aw_w(false, aw1);
 	aw_w(true, aw2);
 
+	if (!enmux1 && BIT(m_strobe, U5_ENMUX1))
+		m_anz_bank = 0;
+
 	if (enanz1)
 	{
-		anz_w(false, m_out_anz1);
+		if (!BIT(m_strobe, U5_ENANZ1))
+			anz_strobe();
 		st_w(m_out_ma1);
 		m_in_st = 0x00;
 	}
 
 	if (enmux1)
 	{
-		lamp_w(false, (m_out_mux1 >> 12), m_out_mux1 & 0x0FFF);
+		if (!BIT(m_strobe, U5_ENMUX1))
+			lamp_w(false, m_out_mux1);
 		m_in_li1 = 0x00;
 	}
 
-	if (enanz2)
-		anz_w(true, m_out_anz2);
-
 	if (enmux2)
 	{
-		lamp_w(true, (m_out_mux2 >> 12), m_out_mux2 & 0x0FFF);
+		if (!BIT(m_strobe, U5_ENMUX2))
+			lamp_w(true, m_out_mux2);
 		m_in_li2 = 0x00;
 	}
+	m_strobe = data;
 }
 
 uint8_t datenbank_state::mux_r()
@@ -406,7 +459,7 @@ uint8_t datenbank_state::mux_r()
 	return data;
 }
 
-void datenbank_state::mux2_w(uint8_t data)
+void datenbank_state::mux_w(uint8_t data)
 {
 	// anz goes into one 74hc4094
 	// mux has 2 chained for lamp cols 0 - 11, 3 bits for lz encoded and EnSDAp
@@ -547,7 +600,8 @@ void datenbank_state::mem_map(address_map &map)
 	// Y1 device on cpu board
 	// Y2 device on cpu board
 	map(0x8000c1, 0x8000c1).w(FUNC(datenbank_state::mux2_w)); // Y3 SP/ME II out
-	map(0x800100, 0x800101).rw(FUNC(datenbank_state::mux_r), FUNC(datenbank_state::mux_w)); // Y4 SP/ME I out / Inputs
+	map(0x800100, 0x800101).r(FUNC(datenbank_state::mux_r)); // Y4 inputs
+	map(0x800101, 0x800101).w(FUNC(datenbank_state::mux_w)); // Y4 serial data
 	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
 	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
 	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff); // Y6
@@ -564,6 +618,23 @@ void datenbank_state::fc7_map(address_map &map)
 
 void datenbank_state::machine_start()
 {
+	save_item(NAME(m_out_ma1));
+	save_item(NAME(m_out_ma2));
+	save_item(NAME(m_out_me));
+	save_item(NAME(m_out_data3));
+	save_item(NAME(m_out_anz1));
+	save_item(NAME(m_out_mux1));
+	save_item(NAME(m_out_anz2));
+	save_item(NAME(m_out_mux2));
+	save_item(NAME(m_out_aw1));
+	save_item(NAME(m_out_aw2));
+	save_item(NAME(m_strobe));
+	save_item(NAME(m_anz_bank));
+	save_item(NAME(m_anz_cycle));
+	save_item(NAME(m_anz_prevpos));
+	save_item(NAME(m_segments));
+	machine().save().register_postload(save_prepost_delegate(FUNC(datenbank_state::update_digits), this));
+
 	save_item(NAME(m_gpt_port));
 	save_item(NAME(m_zlk_data));
 	save_item(NAME(m_sound_clock));
@@ -609,7 +680,14 @@ void datenbank_state::machine_reset()
 	// The boot ROM checks this marker in the CPU board's local work RAM.
 	m_maincpu->space(AS_PROGRAM).write_dword(0xfffd00, 0x494e4954);
 
+	m_out_anz1 = 0;
 	m_out_mux1 = 0;
+	m_strobe = 0;
+	m_anz_bank = 0;
+	m_anz_cycle = 0;
+	m_anz_prevpos = -1;
+	std::memset(m_segments, 0, sizeof(m_segments));
+	update_digits();
 }
 
 static INPUT_PORTS_START( db512 )
