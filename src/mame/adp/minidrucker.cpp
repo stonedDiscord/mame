@@ -119,6 +119,7 @@ void minid_state::machine_reset()
 {
 	m_port1 = 0xff;
 	m_port3 = 0xff;
+	m_motor = 0;
 	m_sensor = 0x20;
 }
 
@@ -132,7 +133,7 @@ void minid_state::port1_w(uint8_t data)
 	m_port1 = data;
 	m_led = BIT(data, 7);
 
-	// motor = BIT(data, 4);
+	m_motor = !BIT(data, 4);
 }
 
 uint8_t minid_state::port3_r()
