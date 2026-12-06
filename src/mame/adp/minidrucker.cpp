@@ -2,7 +2,7 @@
 // copyright-holders:stonedDiscord
 /*
 
-ADP Minidrucker
+Merkur Minidrucker
 
 CPU: SC80C31BCGN
 RAM: LH5164A
@@ -252,11 +252,11 @@ ROM_START( minidr )
 	ROM_SYSTEM_BIOS( 1, "v110", "V 1.10" )
 	ROMX_LOAD( "mini_drucker_v_1.10.bin", 0x0000, 0x8000, CRC(4b61ee4f) SHA1(e3fd04deb667afedf9b70ac9ce84b185c6240e4a), ROM_BIOS(1) )
 	ROM_SYSTEM_BIOS( 2, "v112", "V 1.12" )
-	ROMX_LOAD( "mini_drucker_v_1.12.bin", 0x0000, 0x8000, CRC(836beb99) SHA1(a847c9ee6f6e9173fa8d2fd9b75089128d5baecd), ROM_BIOS(2) )
+	ROMX_LOAD( "mini_drucker_v_1.12.bin", 0x0000, 0x8000, BAD_DUMP CRC(836beb99) SHA1(a847c9ee6f6e9173fa8d2fd9b75089128d5baecd), ROM_BIOS(2) ) // 1bit flipped
 	ROM_SYSTEM_BIOS( 3, "doppd112", "V 1.12 Doppeldruck" )
 	ROMX_LOAD( "mini_drucker_v_1.12_doppeldruck.bin", 0x0000, 0x8000, CRC(69551c40) SHA1(92513716555ac48000b0fe8cba394dd7f22e10e8), ROM_BIOS(3) )
 ROM_END
 
 } // anonymous namespace
 
-SYST( 1992, minidr, 0, 0, minid, minid, minid_state, empty_init, "ADP", "Mini-Drucker", MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
+SYST( 1992, minidr, 0, 0, minid, minid, minid_state, empty_init, "Merkur", "Mini-Drucker", MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
