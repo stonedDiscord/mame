@@ -45,6 +45,8 @@ public:
 		m_maincpu(*this, "maincpu"),
 		m_printer(*this, "printer"),
 		m_rs232(*this, "rs232"),
+		m_bcdswitch(*this, "S2"),
+		m_motor(*this, "motor"),
 		m_led(*this, "led")
 	{ }
 
@@ -66,6 +68,8 @@ private:
 	required_device<mcs51_cpu_device> m_maincpu;
 	required_device<printer_image_device> m_printer;
 	required_device<rs232_port_device> m_rs232;
+	required_ioport m_bcdswitch;
+	output_finder<> m_motor;
 	output_finder<> m_led;
 
 	uint8_t m_port1 = 0x00;
@@ -126,6 +130,8 @@ void minid_state::port1_w(uint8_t data)
 {
 	m_port1 = data;
 	m_led = BIT(data, 7);
+
+	// motor = BIT(data, 4);
 }
 
 uint8_t minid_state::port3_r()
@@ -134,6 +140,8 @@ uint8_t minid_state::port3_r()
 
 	// RXD (P3.0)
 	data = (data & ~0x01) | (m_rs232->rxd_r() & 0x01);
+
+	// m_bcdswitch
 
 	return data;
 }
