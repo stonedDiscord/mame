@@ -3,11 +3,12 @@
 /*
     Japan Cash Machine Co., Ltd. EBA-410 bill acceptor.
 
-    CPU: Renesas 740 family. (?)
+    CPU: Mitsubishi M38867 (inferred from the firmware's register map and vectors).
+    EPROM: M27C512 (64 KiB).
 */
 
 #include "emu.h"
-#include "cpu/m6502/m50734.h"
+#include "cpu/m6502/m3886.h"
 
 namespace {
 
@@ -17,31 +18,38 @@ public:
 	eba410_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
-		m_ram(*this, "ram")
+		m_rom(*this, "maincpu")
 	{ }
 
 	void eba410(machine_config &config) ATTR_COLD;
+	void init_eba410() ATTR_COLD;
 
 private:
-	required_device<m50734_device> m_maincpu;
-	required_shared_ptr<uint8_t> m_ram;
+	required_device<m38867_device> m_maincpu;
+	required_region_ptr<u8> m_rom;
 
 	void mem_map(address_map &map) ATTR_COLD;
 };
 
 void eba410_state::mem_map(address_map &map)
 {
-	// EPROM (M27C512, 64 KiB) is decoded only for CPU addresses 0x2000-0xFFFF;
-	// on-chip RAM and peripherals occupy 0x0000-0x01FF.
-	// The dumped image contains a header and data before the executable code.
-	// The reset/vector mapping is not yet understood, so don't patch the dump.
-	map(0x0000, 0x01ff).ram().share("ram");
+	// The firmware's RAM test covers 0x0440-0x1fff beyond the on-chip RAM.
+	map(0x0440, 0x1fff).ram();
 	map(0x2000, 0xffff).rom().region("maincpu", 0x2000);
+}
+
+void eba410_state::init_eba410()
+{
+	// The Wechsler dump's reset stub and interrupt table are one byte early.
+	// Align this part of the dump in the CPU address space.
+	// The dump still branches into an operand at 0x52e1 during startup.
+	if (system_bios() == 1) // v302deu
+		m_maincpu->space(AS_PROGRAM).install_rom(0xd080, 0xffff, &m_rom[0xd07f]);
 }
 
 void eba410_state::eba410(machine_config &config)
 {
-	M50734(config, m_maincpu, 8'000'000); // clock unknown
+	M38867(config, m_maincpu, 8'000'000); // clock unknown
 	m_maincpu->set_addrmap(AS_PROGRAM, &eba410_state::mem_map);
 }
 
@@ -50,7 +58,7 @@ INPUT_PORTS_END
 
 ROM_START( eba410 )
 	ROM_REGION( 0x10000, "maincpu", 0 )
-	ROM_DEFAULT_BIOS( "v302deu" )
+	ROM_DEFAULT_BIOS( "v302eur2" )
 	ROM_SYSTEM_BIOS( 0, "v302deu",  "V3.02 DEU/EUR2 ID-061GE Wechsler (2001-10-05)" )
 	ROMX_LOAD( "m27c512_eba410-sd2-v3.02cs1_edf_wechsler.bin", 0x0000, 0x10000, CRC(8c34cb54) SHA1(e29e7aad413b31874cf891479a6c2b3b16493072), ROM_BIOS(0) )
 	ROM_SYSTEM_BIOS( 1, "v302eur2", "V3.02-04 EUR2 ID-062E (2002-01-18)" )
@@ -65,4 +73,4 @@ ROM_END
 
 } // anonymous namespace
 
-SYST( 200?, eba410, 0, 0, eba410, eba410, eba410_state, empty_init, "Japan Cash Machine", "EBA-410 SD2", MACHINE_NOT_WORKING | MACHINE_NO_SOUND )
+SYST( 200?, eba410, 0, 0, eba410, eba410, eba410_state, init_eba410, "Japan Cash Machine", "EBA-410 SD2", MACHINE_NOT_WORKING | MACHINE_NO_SOUND )
