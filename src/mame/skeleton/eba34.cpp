@@ -3,7 +3,7 @@
 /*
     Japan Cash Machine Co., Ltd. EBA-34 bill acceptor.
 
-    CPU: Renesas M32C/40. (?)
+    CPU: Renesas M32C/40 (24-bit address space, little-endian).
     Flash: 1 MiB, at CPU address 0xC00000–0xCFFFFF.
 */
 
