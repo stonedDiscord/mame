@@ -175,10 +175,6 @@ void stellafr_state::anz_strobe()
 		m_anzdigit[field * 8 + digit] = seg_remap(field, m_seg[field][digit]) & 0x7f;
 	}
 
-	static constexpr std::array<std::pair<uint8_t, uint8_t>, 8> panel = {{
-		{ 2, 4 }, { 1, 2 }, { 3, 2 }, { 0, 2 }, { 2, 2 }, { 1, 4 }, { 3, 4 }, { 0, 4 }
-	}};
-
 	uint8_t const aux = m_seg[3][3];
 	for (unsigned i = 0; i < 4; ++i)
 		m_anzled[i] = BIT(aux, i);
