@@ -1,0 +1,149 @@
+// license:BSD-3-Clause
+// copyright-holders:Tomasz Slanina,David Haywood,stonedDiscord
+#ifndef MAME_ADP_ADP_STEUEREINHEIT_H
+#define MAME_ADP_ADP_STEUEREINHEIT_H
+
+#pragma once
+
+#include "machine/mc68681.h"
+#include "sound/ay8910.h"
+#include "sound/dac.h"
+#include "videocontroller.h"
+
+class adp_steuereinheit_device : public device_t
+{
+public:
+	enum port_input : unsigned
+	{
+		PORT_I_SDA,
+		PORT_I_COIN,
+		PORT_I_IP2,
+		PORT_I_MISO,
+		PORT_I_DOOR,
+		PORT_I_IP5
+	};
+
+	enum port_output : unsigned
+	{
+		PORT_O_ALARM,
+		PORT_O_EN_COIN,
+		PORT_O_EN_SPK,
+		PORT_O_PROT_OD,
+		PORT_O_SCL,
+		PORT_O_LED0,
+		PORT_O_SDA,
+		PORT_O_SPZ
+	};
+
+	enum port_a : unsigned
+	{
+		PORT_A_IO0,
+		PORT_A_IO1,
+		PORT_A_IO2,
+		PORT_A_IO3,
+		PORT_A_IO4,
+		PORT_A_IO5,
+		PORT_A_RESET,
+		PORT_A_DOOR_SIN
+	};
+
+	enum port_b : unsigned
+	{
+		PORT_B_IO0,
+		PORT_B_IO1,
+		PORT_B_DAC,
+		PORT_B_COIN_AW,
+		PORT_B_RS485_OUT_EN,
+		PORT_B_RS485_IN_EN,
+		PORT_B_DOOR_SCK,
+		PORT_B_DOOR_SOUT
+	};
+
+	enum port_u1 : unsigned
+	{
+		U1_1MA,
+		U1_2MA,
+		U1_ME,
+		U1_D3OUT,
+		U1_ANZ1,
+		U1_MUX1,
+		U1_ANZ2,
+		U1_MUX2
+	};
+
+	enum port_u5 : unsigned
+	{
+		U5_EN1ME,
+		U5_EN2ME,
+		U5_EN1MA = U5_EN1ME,
+		U5_EN2MA = U5_EN2ME,
+		U5_AW1,
+		U5_AW2,
+		U5_ENANZ1,
+		U5_ENMUX1,
+		U5_ENANZ2,
+		U5_ENMUX2
+	};
+
+	enum port_u10 : unsigned
+	{
+		U10_OUTLI,
+		U10_OUTEMP,
+		U10_OUTMA,
+		U10_OUTST,
+		U10_OUTT,
+		U10_OUTT2,
+		U10_EMP2,
+		U10_LI2
+	};
+
+	static constexpr unsigned U10_OUTLI1 = port_u10::U10_OUTLI;
+	static constexpr unsigned U10_OUTEMP1 = port_u10::U10_OUTEMP;
+	static constexpr unsigned U10_OUTT1 = port_u10::U10_OUTT;
+	adp_steuereinheit_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
+
+	auto input_callback() { return m_input_cb.bind(); }
+	auto output_callback() { return m_output_cb.bind(); }
+	auto shift_callback() { return m_shift_cb.bind(); }
+	auto duart_output_callback() { return m_duart_output_cb.bind(); }
+	auto duart_input_callback() { return m_duart_input_cb.bind(); }
+	auto irq_callback() { return m_irq_cb.bind(); }
+	auto serial_a_tx_callback() { return m_serial_a_tx_cb.bind(); }
+	auto serial_b_tx_callback() { return m_serial_b_tx_cb.bind(); }
+
+	void serial_a_rx_w(int state) { m_duart->rx_a_w(state); }
+	void serial_b_rx_w(int state) { m_duart->rx_b_w(state); }
+	u16 read(offs_t offset, u16 mem_mask = ~0);
+	void write(offs_t offset, u16 data, u16 mem_mask = ~0);
+
+	u8 irq_vector_r();
+	mc68681_device &duart() const { return *m_duart; }
+	ay8910_device &psg() const { return *m_psg; }
+
+protected:
+	virtual void device_add_mconfig(machine_config &config) override ATTR_COLD;
+	virtual void device_start() override ATTR_COLD;
+
+private:
+	void duart_output_w(u8 data);
+	u8 duart_input_r();
+	void serial_a_tx_w(int state) { m_serial_a_tx_cb(state); }
+	void serial_b_tx_w(int state) { m_serial_b_tx_cb(state); }
+	void irq_w(int state);
+
+	required_device<mc68681_device> m_duart;
+	required_device<ay8910_device> m_psg;
+	required_device<ad7224_device> m_dac;
+	devcb_read16 m_input_cb;
+	devcb_write16 m_output_cb;
+	devcb_write8 m_shift_cb;
+	devcb_write8 m_duart_output_cb;
+	devcb_read8 m_duart_input_cb;
+	devcb_write_line m_serial_a_tx_cb;
+	devcb_write_line m_serial_b_tx_cb;
+	devcb_write_line m_irq_cb;
+};
+
+DECLARE_DEVICE_TYPE(ADP_STEUEREINHEIT, adp_steuereinheit_device)
+
+#endif // MAME_ADP_ADP_STEUEREINHEIT_H
