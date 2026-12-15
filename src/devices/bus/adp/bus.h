@@ -26,6 +26,8 @@ public:
 	void enable_w(int state);
 	int data_r() const { return m_data; }
 	void return_data_w(int state) { m_data = state; }
+	auto latch_callback() { return m_latch_cb.bind(); }
+	void latch_w(u8 data) { m_latch_cb(data); }
 
 protected:
 	virtual void device_start() override ATTR_COLD;
@@ -33,6 +35,7 @@ protected:
 private:
 	device_adp_bus_interface *m_card;
 	int m_data;
+	devcb_write8 m_latch_cb;
 };
 
 class device_adp_bus_interface : public device_interface
@@ -45,6 +48,7 @@ public:
 protected:
 	device_adp_bus_interface(machine_config const &mconfig, device_t &device);
 	void output_data(int state);
+	void output_latch(u8 data);
 
 private:
 	adp_bus_device *const m_port;
