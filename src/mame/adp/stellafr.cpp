@@ -9,14 +9,8 @@ German Fruit Machines / Gambling Machines
 
 
 #include "emu.h"
-#include "cpu/m68000/m68000.h"
-#include "machine/mc68681.h"
+#include "adp_sus.h"
 #include "adp_steuereinheit.h"
-#include "machine/msm6242.h"
-#include "machine/nvram.h"
-#include "sound/ay8910.h"
-#include "sound/dac.h"
-#include "speaker.h"
 
 //#define VERBOSE 1
 #include "logmacro.h"
@@ -34,10 +28,7 @@ class stellafr_state : public driver_device
 public:
 	stellafr_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
-		m_maincpu(*this, "maincpu"),
-		m_duart(*this, "duart"),
-		m_nvram(*this, "nvram"),
-		m_dac(*this, "dac"),
+		m_steuereinheit(*this, "steuereinheit"),
 		m_anzdigit(*this, "anzdigit%u%u", 0U, 0U),
 		m_anzled(*this, "anzled%u", 0U),
 		m_magnet(*this, "magnet%u", 0U),
@@ -54,10 +45,7 @@ protected:
 	virtual void machine_reset() override ATTR_COLD;
 
 private:
-	required_device<cpu_device> m_maincpu;
-	required_device<mc68681_device> m_duart;
-	required_device<nvram_device> m_nvram;
-	required_device<ad7224_device> m_dac;
+	required_device<adp_steuereinheit_device> m_steuereinheit;
 	output_finder<8, 4> m_anzdigit;
 	output_finder<5> m_anzled;
 	output_finder<2> m_magnet;
@@ -85,12 +73,8 @@ private:
 	void anz_strobe();
 	static uint8_t seg_remap(int field, uint8_t data);
 	void duart_output_w(uint8_t data);
-	void ay8910_portb_w(uint8_t data);
+	void controller_output_w(offs_t, u16 data, u16);
 	void lamps_w(uint8_t row, uint16_t data);
-
-	void mem_map_tk(address_map &map) ATTR_COLD;
-	void mem_map_rtc(address_map &map) ATTR_COLD;
-	void fc7_map(address_map &map) ATTR_COLD;
 };
 
 
@@ -205,46 +189,9 @@ void stellafr_state::duart_output_w(uint8_t data)
 	m_leds[1] = !BIT(data, board::PORT_O_SDA);
 }
 
-void stellafr_state::ay8910_portb_w(uint8_t data)
+void stellafr_state::controller_output_w(offs_t, u16 data, u16)
 {
-}
-
-void stellafr_state::mem_map_tk(address_map &map)
-{
-	map(0x000000, 0x0fffff).rom();
-	// controlled by U17 74HC138
-	map(0x800001, 0x800001).w(m_dac, FUNC(dac_byte_interface::data_w)); // Y0
-	// Y1 device on cpu board
-	// Y2 device on cpu board
-	map(0x8000c1, 0x8000c1).w(FUNC(stellafr_state::mux2_w)); // Y3 SP/ME II out
-	map(0x800100, 0x800101).rw(FUNC(stellafr_state::mux_r), FUNC(stellafr_state::mux_w)); // Y4 SP/ME I out / Inputs
-	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
-	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff); // Y6
-	// Y7 NC
-	map(0xff0000, 0xffffff).ram().share("nvram");
-}
-
-void stellafr_state::mem_map_rtc(address_map &map)
-{
-	map(0x000000, 0x0fffff).rom();
-	map(0x400000, 0x40001f).rw("rtc", FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
-	// controlled by U17 74HC138
-	map(0x800001, 0x800001).w(m_dac, FUNC(dac_byte_interface::data_w)); // Y0
-	// Y1 device on cpu board
-	// Y2 device on cpu board
-	map(0x8000c1, 0x8000c1).w(FUNC(stellafr_state::mux2_w)); // Y3 SP/ME II out
-	map(0x800100, 0x800101).rw(FUNC(stellafr_state::mux_r), FUNC(stellafr_state::mux_w)); // Y4 SP/ME I out / Inputs
-	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
-	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff); // Y6
-	// Y7 NC
-	map(0xfc0000, 0xffffff).ram().share("nvram");
-}
-
-void stellafr_state::fc7_map(address_map &map)
-{
-	map(0xfffff5, 0xfffff5).r(m_duart, FUNC(mc68681_device::get_irq_vector));
+	mux_w(data);
 }
 
 void stellafr_state::machine_start()
@@ -293,46 +240,26 @@ INPUT_PORTS_END
 
 void stellafr_state::sus_tk(machine_config &config)
 {
-	M68000(config, m_maincpu, 8'000'000 ); //?
-	m_maincpu->set_addrmap(AS_PROGRAM, &stellafr_state::mem_map_tk);
-	m_maincpu->set_addrmap(m68000_device::AS_CPU_SPACE, &stellafr_state::fc7_map);
-
-	MC68681(config, m_duart, 3'686'400);
-	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_2); // ?
-	m_duart->outport_cb().set(FUNC(stellafr_state::duart_output_w));
-
-	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
-
-	AD7224(config, m_dac, 0);
-
-	SPEAKER(config, "mono").front_center();
-	ay8910_device &aysnd(AY8910(config, "aysnd", 1'000'000));
-	aysnd.add_route(ALL_OUTPUTS, "mono", 0.85);
-	aysnd.port_a_read_callback().set_ioport("IN0");
-	aysnd.port_b_write_callback().set(FUNC(stellafr_state::ay8910_portb_w));
+	ADP_SUS_TK(config, "sus", 0);
+	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
+	m_steuereinheit->input_callback().set(FUNC(stellafr_state::mux_r));
+	m_steuereinheit->output_callback().set(FUNC(stellafr_state::controller_output_w));
+	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux2_w));
+	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
+	m_steuereinheit->psg().port_a_read_callback().set_ioport("IN0");
 }
 
 void stellafr_state::sus_rtc(machine_config &config)
 {
-	M68000(config, m_maincpu, 12'000'000 ); //?
-	m_maincpu->set_addrmap(AS_PROGRAM, &stellafr_state::mem_map_rtc);
-	m_maincpu->set_addrmap(m68000_device::AS_CPU_SPACE, &stellafr_state::fc7_map);
-
-	MC68681(config, m_duart, 3'686'400);
-	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_2); // ?
-	m_duart->outport_cb().set(FUNC(stellafr_state::duart_output_w));
-
-	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
-
-	MSM6242(config, "rtc", XTAL(32'768));
-
-	AD7224(config, m_dac, 0);
-
-	SPEAKER(config, "mono").front_center();
-	ay8910_device &aysnd(AY8910(config, "aysnd", 1'000'000));
-	aysnd.add_route(ALL_OUTPUTS, "mono", 0.85);
-	aysnd.port_a_read_callback().set_ioport("IN0");
-	aysnd.port_b_write_callback().set(FUNC(stellafr_state::ay8910_portb_w));
+	ADP_SUS_RTC(config, "sus", 0);
+	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
+	m_steuereinheit->input_callback().set(FUNC(stellafr_state::mux_r));
+	m_steuereinheit->output_callback().set(FUNC(stellafr_state::controller_output_w));
+	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux2_w));
+	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
+	m_steuereinheit->psg().port_a_read_callback().set_ioport("IN0");
 }
 
 ROM_START( actionf2 )
