@@ -22,6 +22,7 @@ German Fruit Machines / Gambling Machines
 #include "logmacro.h"
 
 #include "stellafr.lh"
+#include "disc4000.lh"
 
 namespace {
 
