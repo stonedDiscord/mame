@@ -21,8 +21,9 @@ German Fruit Machines / Gambling Machines
 //#define VERBOSE 1
 #include "logmacro.h"
 
-#include "stellafr.lh"
 #include "disc4000.lh"
+#include "m55f1.lh"
+#include "stellafr.lh"
 
 namespace {
 
@@ -57,7 +58,7 @@ private:
 	required_device<mc68681_device> m_duart;
 	required_device<nvram_device> m_nvram;
 	required_device<ad7224_device> m_dac;
-	output_finder<4, 8> m_anzdigit;
+	output_finder<8, 4> m_anzdigit;
 	output_finder<5> m_anzled;
 	output_finder<2> m_magnet;
 	output_finder<16, 12> m_lamps;
@@ -172,7 +173,7 @@ void stellafr_state::anz_strobe()
 			m_seg[field][digit] |= 1 << segment;
 		else
 			m_seg[field][digit] &= ~(1 << segment);
-		m_anzdigit[field][digit] = seg_remap(field, m_seg[field][digit]) & 0x7f;
+		m_anzdigit[digit][field] = seg_remap(field, m_seg[field][digit]) & 0x7f;
 	}
 
 	uint8_t const aux = m_seg[3][3];

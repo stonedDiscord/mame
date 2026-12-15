@@ -108,7 +108,7 @@ private:
 	required_device<rtc4543_device> m_rtc;
 	required_device<zulassungskarte2_device> m_zlk;
 	required_device<ad7224_device> m_dac;
-	output_finder<4, 8> m_anzdigit;
+	output_finder<8, 4> m_anzdigit;
 	output_finder<16,12> m_lamps;
 	output_finder<2> m_leds;
 	required_ioport m_in0;
@@ -208,7 +208,7 @@ void datenbank_state::update_digits()
 			decoded[field][position] = BIT(field, 0)
 				? bitswap<7>(segments, 4, 1, 6, 5, 7, 3, 2)
 				: bitswap<7>(segments, 3, 4, 2, 1, 0, 6, 5);
-			m_anzdigit[field][position] = decoded[field][position];
+			m_anzdigit[position][field] = decoded[field][position];
 		}
 	}
 }
