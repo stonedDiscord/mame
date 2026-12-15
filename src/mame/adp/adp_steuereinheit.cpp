@@ -63,6 +63,13 @@ Connectors:
 
 DEFINE_DEVICE_TYPE(ADP_STEUEREINHEIT, adp_steuereinheit_device, "adp_steuereinheit", "ADP Steuereinheit")
 
+INPUT_PORTS_START(adp_service_door)
+	PORT_START("DOOR")
+	PORT_CONFNAME(0x10, 0x00, "Service Door") // MC68681 IP4
+	PORT_CONFSETTING(0x00, "Closed")
+	PORT_CONFSETTING(0x10, "Open")
+INPUT_PORTS_END
+
 adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
 	device_t(mconfig, ADP_STEUEREINHEIT, tag, owner, clock),
 	m_duart(*this, "duart"),

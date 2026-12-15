@@ -233,9 +233,7 @@ static INPUT_PORTS_START( stellafr )
 	PORT_BIT( 0x0008, IP_ACTIVE_HIGH, IPT_SLOT_STOP2 )
 	PORT_BIT( 0x0010, IP_ACTIVE_HIGH, IPT_GAMBLE_LOW ) // Right
 
-	PORT_START("DUART_IN")
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_DOOR ) PORT_NAME("Service Door") PORT_CODE(KEYCODE_O) PORT_TOGGLE // IP4, P21
-	PORT_BIT( 0xef, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_INCLUDE(adp_service_door)
 INPUT_PORTS_END
 
 
@@ -247,7 +245,7 @@ void stellafr_state::sus_tk(machine_config &config)
 	m_steuereinheit->input_callback().set(FUNC(stellafr_state::mux_r));
 	m_steuereinheit->output_callback().set(FUNC(stellafr_state::controller_output_w));
 	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux_strobe_w));
-	m_steuereinheit->duart_input_callback().set_ioport("DUART_IN");
+	m_steuereinheit->duart_input_callback().set([this]() { return 0xef | ioport("DOOR")->read(); });
 	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
 	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
 }
@@ -260,7 +258,7 @@ void stellafr_state::sus_rtc(machine_config &config)
 	m_steuereinheit->input_callback().set(FUNC(stellafr_state::mux_r));
 	m_steuereinheit->output_callback().set(FUNC(stellafr_state::controller_output_w));
 	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux_strobe_w));
-	m_steuereinheit->duart_input_callback().set_ioport("DUART_IN");
+	m_steuereinheit->duart_input_callback().set([this]() { return 0xef | ioport("DOOR")->read(); });
 	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
 	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
 }

@@ -154,5 +154,6 @@ private:
 };
 
 DECLARE_DEVICE_TYPE(ADP_STEUEREINHEIT, adp_steuereinheit_device)
+INPUT_PORTS_EXTERN(adp_service_door);
 
 #endif // MAME_ADP_ADP_STEUEREINHEIT_H

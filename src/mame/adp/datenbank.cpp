@@ -550,13 +550,8 @@ static INPUT_PORTS_START( db512 )
 	PORT_BIT( 0x0004, IP_ACTIVE_HIGH, IPT_SLOT_STOP1 )
 	PORT_BIT( 0x0008, IP_ACTIVE_HIGH, IPT_SLOT_STOP2 )
 	PORT_BIT( 0x0010, IP_ACTIVE_HIGH, IPT_GAMBLE_LOW ) // Right
-INPUT_PORTS_END
 
-static INPUT_PORTS_START( asiasun )
-	PORT_INCLUDE(db512)
-
-	PORT_START("DUART_IN")
-	PORT_BIT(0x10, IP_ACTIVE_LOW, IPT_DOOR) PORT_NAME("Service Door") PORT_CODE(KEYCODE_O) PORT_TOGGLE
+	PORT_INCLUDE(adp_service_door)
 INPUT_PORTS_END
 
 void datenbank_state::db512(machine_config &config)
@@ -574,7 +569,7 @@ void datenbank_state::db512(machine_config &config)
 
 	ZULASSUNGSKARTE2(config, m_zlk, 16_MHz_XTAL);
 	m_zlk->data_cb().set([this](int state) { m_zlk_data = state; });
-	m_duart->inport_cb().set([this]() { return m_zlk_data ? 0x08 : 0x00; });
+	m_duart->inport_cb().set([this]() { return ioport("DOOR")->read() | (m_zlk_data ? 0x08 : 0x00); });
 
 	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
 
@@ -591,7 +586,7 @@ void datenbank_state::funland(machine_config &config)
 {
 	db512(config);
 	ADP_STEUEREINHEIT(config, "steuereinheit", 0);
-	m_duart->inport_cb().set([this]() { return ioport("DUART_IN")->read() | (m_zlk_data ? 0x08 : 0x00); });
+	m_duart->inport_cb().set([this]() { return (ioport("DOOR")->read() ^ 0x10) | (m_zlk_data ? 0x08 : 0x00); });
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);
 	m_duart->outport_cb().append(FUNC(datenbank_state::sound_output_w));
@@ -1855,7 +1850,7 @@ ROM_END
 
 GAMEL( 1998, showdec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Showdown",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, brisant,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Brisant",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2004, asiasun,   0, funland, asiasun, datenbank_state, empty_init, ROT0, "Stella",   "Asian Sun",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, asiasun,   0, funland, db512, datenbank_state, empty_init, ROT0, "Stella",   "Asian Sun",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2006, siriusje,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Sirius Jackpot Nug",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 
 GAMEL( 2007, adp10cc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "ADP 1002 - New Star CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )

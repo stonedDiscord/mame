@@ -160,7 +160,9 @@ static INPUT_PORTS_START( quickjac )
 	PORT_DIPNAME( 0x01, 0x01, "Low Battery" )
 	PORT_DIPSETTING(     0x01, DEF_STR( Off ) )
 	PORT_DIPSETTING(     0x00, DEF_STR( On ) )
-	PORT_BIT( 0x3e, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_BIT( 0x2e, IP_ACTIVE_LOW, IPT_UNKNOWN )
+
+	PORT_INCLUDE(adp_service_door)
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( skattv )
@@ -174,7 +176,6 @@ static INPUT_PORTS_START( skattv )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_COIN6    )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_BILL1    )
 	PORT_BIT( 0x0008, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
-	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
 	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW,  IPT_UNKNOWN  )
@@ -214,6 +215,8 @@ static INPUT_PORTS_START( skattv )
 	PORT_DIPSETTING(     0x0000, DEF_STR( On ) )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_COIN1 )
+
+	PORT_INCLUDE(adp_service_door)
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( skattva )
@@ -235,7 +238,9 @@ static INPUT_PORTS_START( skattva )
 	PORT_BIT( 0xff00, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
 	PORT_START("DSW1")
-	PORT_BIT( 0x3f, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_BIT( 0x2f, IP_ACTIVE_LOW, IPT_UNKNOWN )
+
+	PORT_INCLUDE(adp_service_door)
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( fstation )
@@ -254,7 +259,6 @@ static INPUT_PORTS_START( fstation )
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 	PORT_BIT( 0x0008, IP_ACTIVE_LOW,  IPT_UNKNOWN )
-	PORT_SERVICE( 0x10, IP_ACTIVE_LOW )
 	PORT_BIT( 0x0020, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 	PORT_BIT( 0x0040, IP_ACTIVE_LOW,  IPT_UNKNOWN )
 	PORT_BIT( 0x0080, IP_ACTIVE_LOW,  IPT_UNKNOWN )
@@ -294,6 +298,8 @@ static INPUT_PORTS_START( fstation )
 	PORT_DIPSETTING(     0x0000, DEF_STR( On ) )
 	PORT_BIT( 0x4000, IP_ACTIVE_LOW, IPT_START1 )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_COIN1 )
+
+	PORT_INCLUDE(adp_service_door)
 INPUT_PORTS_END
 
 /*
@@ -318,7 +324,7 @@ void adp_state::adp_common(machine_config &config)
 	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
 	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
 	m_steuereinheit->psg_port_a_callback().set_ioport("PA");
-	m_steuereinheit->duart_input_callback().set_ioport("DSW1");
+	m_steuereinheit->duart_input_callback().set([this]() { return ioport("DSW1")->read() | (ioport("DOOR")->read() ^ 0x10); });
 }
 
 void adp_state::skattv(machine_config &config)
