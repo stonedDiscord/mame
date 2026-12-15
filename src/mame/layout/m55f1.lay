@@ -1,0 +1,231 @@
+<?xml version="1.0"?>
+<!--
+license:CC0-1.0
+authors:stonedDiscord
+-->
+<mamelayout version="2">
+
+
+	<element name="static_black">
+		<rect>
+			<color red="0" green="0" blue="0" alpha="1"/>
+		</rect>
+	</element>
+
+	<element name="green_led" defstate="0">
+		<rect state="0">
+			<color red="0" green="0.2" blue="0" alpha="1"/>
+		</rect>
+		<rect state="1">
+			<color red="0" green="0.8" blue="0"/>
+		</rect>
+	</element>
+
+	<element name="button_risk" defstate="0">
+		<disk><bounds x="0.0" y="0.0" width="1.0" height="1.0"/><color red="0" green="0" blue="0" alpha="1"/></disk>
+		<disk state="1"><bounds x="0.1" y="0.1" width="0.9" height="0.9"/><color red="1.0" green="1.0" blue="0.0"/></disk>
+		<disk state="0"><bounds x="0.1" y="0.1" width="0.9" height="0.9"/><color red="0.7" green="0.7" blue="0.0"/></disk>
+		<text string="1:1"><bounds x="0.3" y="0.2" width="0.5" height="0.4"/><color red="0" green="0" blue="0"/></text>
+		<text string="RISIKO"><bounds x="0.2" y="0.6" width="0.7" height="0.2"/><color red="0" green="0" blue="0"/></text>
+	</element>
+
+	<element name="button_start" defstate="0">
+		<disk><bounds x="0.0" y="0.0" width="1.0" height="1.0"/><color red="0" green="0" blue="0" alpha="1"/></disk>
+		<disk state="1"><bounds x="0.1" y="0.1" width="0.9" height="0.9"/><color red="1.0" green="0.0" blue="0.0"/></disk>
+		<disk state="0"><bounds x="0.1" y="0.1" width="0.9" height="0.9"/><color red="0.7" green="0.0" blue="0.0"/></disk>
+		<text string="START"><bounds x="0.2" y="0.4" width="0.7" height="0.3"/><color red="0" green="0" blue="0"/></text>
+	</element>
+
+	<element name="button_stop" defstate="0">
+		<disk><bounds x="0.0" y="0.0" width="1.0" height="1.0"/><color red="0" green="0" blue="0" alpha="1"/></disk>
+		<disk state="1"><bounds x="0.1" y="0.1" width="0.9" height="0.9"/><color red="1.0" green="0.0" blue="0.0"/></disk>
+		<disk state="0"><bounds x="0.1" y="0.1" width="0.9" height="0.9"/><color red="0.7" green="0.0" blue="0.0"/></disk>
+		<text string="STOP"><bounds x="0.2" y="0.4" width="0.7" height="0.3"/><color red="0" green="0" blue="0"/></text>
+	</element>
+
+	<element name="digit" defstate="0">
+		<led7seg>
+			<color red="1" green="0.3" blue="0.2" alpha="1"/>
+		</led7seg>
+	</element>
+
+	<element name="disk_1symbol"><disk symbollist="sonne,60,40,80"><color red="0.8" green="0.8" blue="0.8" alpha="1"/></disk></element>
+	<element name="disk_2symbol"><disk symbollist="40,sonne,40,80,40,sonne"><color red="0.8" green="0.8" blue="0.8"/></disk></element>
+
+	<element name="ladder" defstate="0">
+		<rect state="1">
+			<color red="1.0" green="1.0" blue="1.0"/>
+		</rect>
+		<rect state="0">
+			<color red="0.7" green="0.7" blue="0.7" alpha="1"/>
+		</rect>
+	</element>
+
+	<element name="indicator_red" defstate="0">
+		<rect state="1">
+			<color red="1.0" green="0.0" blue="0.0"/>
+		</rect>
+		<rect state="0">
+			<color red="0.5" green="0" blue="0" alpha="1"/>
+		</rect>
+	</element>
+
+	<view name="Internal Layout">
+		<bounds left="0" right="470" top="0" bottom="540"/>
+		<element ref="static_black" name="static_black">
+			<bounds x="0" y="0" width="470" height="540"/>
+		</element>
+
+		<!-- Sonderspiele / Serien counter (Anzout1, fields 0/1/3) -->
+		<element name="digit206" ref="digit"><bounds x="152" y="31.05" width="11" height="15"/></element>
+		<element name="digit205" ref="digit"><bounds x="168" y="31.06" width="11" height="15"/></element>
+		<element name="digit204" ref="digit"><bounds x="184" y="31.04" width="11" height="15"/></element>
+		<!-- Münzspeicher: 3 big (Anzout2, fields 2/0/3) -->
+		<element name="digit211" ref="digit"><bounds x="296" y="31.01" width="13" height="17"/></element>
+		<element name="digit210" ref="digit"><bounds x="312" y="30.86" width="13" height="17"/></element>
+		<element name="digit209" ref="digit"><bounds x="328" y="30.26" width="13" height="17"/></element>
+		<!-- Münzspeicher: 2 small (Anzout2 field 1, Anzout3 field 2) -->
+		<element name="digit208" ref="digit"><bounds x="344" y="31.61" width="9" height="12"/></element>
+		<element name="digit207" ref="digit"><bounds x="352" y="31.42" width="9" height="12"/></element>
+
+		
+		<element name="anzled0" ref="green_led">
+			<bounds x="448" y="38.35" width="5" height="5"/>
+		</element>
+
+		<element name="anzled1" ref="green_led">
+			<bounds x="448" y="49.87" width="5" height="5"/>
+		</element>
+
+		<element name="anzled2" ref="green_led">
+			<bounds x="448" y="64" width="5" height="5"/>
+		</element>
+
+		<element name="anzled3" ref="green_led">
+			<bounds x="448" y="72" width="5" height="5"/>
+		</element>
+
+
+		
+
+
+
+
+		
+
+		<element name="lamp40" ref="ladder">
+			<bounds x="45" y="150" width="45" height="25"/>
+		</element>
+
+		<element name="lamp34" ref="ladder">
+			<bounds x="45" y="190" width="45" height="25"/>
+		</element>
+
+		<element name="lamp33" ref="ladder">
+			<bounds x="45" y="220" width="45" height="25"/>
+		</element>
+
+		<element name="lamp32" ref="ladder">
+			<bounds x="45" y="250" width="45" height="25"/>
+		</element>
+
+		<element name="lamp31" ref="ladder">
+			<bounds x="45" y="280" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="45" y="310" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="45" y="340" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="45" y="370" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="45" y="400" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="45" y="430" width="45" height="25"/>
+		</element>
+
+
+		
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="150" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="190" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="220" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="250" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="280" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="310" width="45" height="25"/>
+		</element>
+
+		<element name="lamp64" ref="ladder">
+			<bounds x="390" y="340" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="370" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="400" width="45" height="25"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="390" y="430" width="45" height="25"/>
+		</element>
+
+
+
+		<element name="lamp:1" ref="button_risk" inputtag="INPUTS" inputmask="0x2">
+			<bounds x="50" y="480" width="35" height="35"/>
+		</element>
+
+		<element name="lamp:1" ref="button_start" inputtag="INPUTS" inputmask="0x80">
+			<bounds x="145" y="480" width="35" height="35"/>
+		</element>
+
+		<element name="lamp:1" ref="button_stop" inputtag="INPUTS" inputmask="0x10">
+			<bounds x="225" y="480" width="35" height="35"/>
+		</element>
+
+		<element name="lamp:1" ref="button_stop" inputtag="INPUTS" inputmask="0x8">
+			<bounds x="300" y="480" width="35" height="35"/>
+		</element>
+
+		<element name="lamp:1" ref="button_risk" inputtag="INPUTS" inputmask="0x1">
+			<bounds x="395" y="480" width="35" height="35"/>
+		</element>
+
+
+		<element name="lamp" ref="ladder">
+			<bounds x="44.76" y="464" width="45" height="10"/>
+		</element>
+
+		<element name="lamp" ref="ladder">
+			<bounds x="392" y="464" width="45" height="10"/>
+		</element>
+
+	</view>
+</mamelayout>
