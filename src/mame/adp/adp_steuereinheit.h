@@ -9,6 +9,7 @@
 #include "sound/ay8910.h"
 #include "sound/dac.h"
 #include "videocontroller.h"
+#include "bus/adp/bus.h"
 
 class adp_steuereinheit_device : public device_t
 {
@@ -134,6 +135,7 @@ private:
 	required_device<mc68681_device> m_duart;
 	required_device<ay8910_device> m_psg;
 	required_device<ad7224_device> m_dac;
+	required_device_array<adp_bus_device, 2> m_serienplan;
 	devcb_read16 m_input_cb;
 	devcb_write16 m_output_cb;
 	devcb_write8 m_shift_cb;

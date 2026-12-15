@@ -57,6 +57,7 @@ Connectors:
 
 #include "emu.h"
 #include "adp_steuereinheit.h"
+#include "bus/adp/bus.h"
 
 #include "speaker.h"
 
@@ -67,6 +68,7 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 	m_duart(*this, "duart"),
 	m_psg(*this, "aysnd"),
 	m_dac(*this, "dac"),
+	m_serienplan(*this, "serienplan%u", 0U),
 	m_input_cb(*this, 0xffff),
 	m_output_cb(*this),
 	m_shift_cb(*this),
@@ -90,6 +92,8 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	SPEAKER(config, "mono").front_center();
 	AD7224(config, m_dac, 0).add_route(ALL_OUTPUTS, "mono", 0.85);
 	YM2149(config, m_psg, 3'686'400 / 2).add_route(ALL_OUTPUTS, "mono", 0.90);
+	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan");
+	ADP_BUS(config, m_serienplan[1], adp_bus_devices, "serienplan");
 }
 
 void adp_steuereinheit_device::device_start()
@@ -140,10 +144,24 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 		break;
 	case 0x0c0:
 		if (ACCESSING_BITS_0_7)
+		{
+			for (unsigned slot = 0; slot < 2; ++slot)
+			{
+				for (int bit = 7; bit >= 0; --bit)
+				{
+					m_serienplan[slot]->data_w(BIT(value, bit));
+					m_serienplan[slot]->clock_w(0);
+					m_serienplan[slot]->clock_w(1);
+				}
+				m_serienplan[slot]->clock_w(0);
+			}
 			m_shift_cb(value);
+		}
 		break;
 	case 0x100:
 		m_output_cb(0, data, mem_mask);
+		m_serienplan[0]->enable_w(BIT(value, 5));
+		m_serienplan[1]->enable_w(BIT(value, 7));
 		break;
 	case 0x140:
 		if (ACCESSING_BITS_0_7)
