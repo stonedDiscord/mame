@@ -54,6 +54,7 @@ void adp_serienplan_device::enable_w(int state)
 	{
 		m_latch = m_shift;
 		m_latch_cb(m_latch);
+		output_latch(m_latch);
 		output_data(BIT(m_latch, 0));
 		m_bits = 0;
 	}
