@@ -54,91 +54,10 @@ Parts:
  Both the ROMs and the RAMs are interleaved and there's board variants,
  that replace the SRAM with ST M48Z08 timekeepers and omit the large battery.
 
-Video Board:
-------------
- ____________________________________________________________
- |           ______________  ______________                 |
- |           | t2 i       |  |KM681000ALP7|     74HC573     |
- |           |____________|  |____________|                *|
- |                                              74HC573    *|
- |           ______________  ______________                *|
- |           | t2 ii      |  |KM681000ALP7|               P3|
- |       ||| |____________|  |____________|   |||          *|
- |       ||| ___________                      |||          *|
- |       ||| |         |                      |||          *|
- |       ||| | HD63484 |  74HC04   74HC00     |||         P6|
- |       ||| |         |  74HC74   74HC08     |||  74HC245  |
- |           |         |                                    |
- | 74HC573   |_________|  74HC166  74HC166 74HC166 74HC166  |
- |__________________________________________________________|
 
-Parts:
 
- HD63484CP8         - Advanced CRT Controller
- KM681000ALP7       - 128K X 8 Bit Low Power CMOS Static RAM
-
-Connectors:
-
- Two connectors to link with CPU Board
- Two connectors to link with Sound and I/O Board
- P3  - Monitor
- P6  - Lightpen
-
-Sound  and I/O board:
----------------------
-"Steuereinheit 68000"
- _________________________________________________________________________________
- |                        TS271CN    74HC02                        ****  ****    |
- |*         74HC573      ________________                          P1    P2     *|
- |*                      | YM2149F      |                                       *|
- |*         74HC574  ||| |______________|   74HC393  74HC4015 ||| MX7224KN      *|
- |P3                 |||                                      |||              P6|
- |*         74HC245  ||| ________________   3.6864M  74HC125  ||| TL7705ACP     *|
- |*   L4974A         ||| |SCN68681C1N40 |                     |||               *|
- |*                  ||| |______________|   74HC32   74AC138  |||               *|
- |P7                 |||                                      |||              P8|
- |*                        TC428CPA                                             *|
- |*                                                                             *|
- |*    P11  P12    P13    P14       P15   P16   P17      P18   P19   P20  P21   *|
- |P9   **** *****  *****  ****  OO  ****  ****  *******  ****  ****  ***  *** P10|
- |_______________________________________________________________________________|
-
-Parts:
-
- YM2149F         - Yamaha PSG
- SCN68681C1N40   - Dual Asynchronous Receiver/transmitter (DUART);
- TS271CN         - Programmable Low Power CMOS Single Op-amp
- MX7224KN        - Maxim CMOS 8-bit DAC with Output Amplifier
- TL7705ACP       - Supply Voltage Supervisor
- TC428CPA        - Dual CMOS High-speed Driver
- L4974A          - ST 3.5A Switching Regulator
- OO              - LEDs (red); "Fehlerdiagnose siehe Fehlertable"
-
-Connectors:
-
- Two connectors to link with Video Board
- P1  - Türöffnungen [1-6]
- P2  - PSG In/Out [1-6]
- P3  - Lautsprecher [1-6]
- P6  - Service - Test Gerät [1-6]
- P7  - Maschine [1-8]
- P8  - Münzeinheit [1-8]
- P9  - Akzeptor [1-4]
- P10 - Fadenfoul [1-4]
- P11 - Netzteil [1-5]
- P12 - Serienplan [1-8]
- P13 - Serienplan 2 [1-8]
- P14 - Münzeinheit 2 [1-8]
- P15 - I2C-Bus [1-4]
- P16 - Kodierg. [1-4]
- P17 - TTL-Ein-/Ausgänge (PSG-Port) [1-10]
- P18 - RS485 Aus [1-2]
- P19 - RS485 Ein [1-2]
- P20 - Serielle-S. [1-5]
- P21 - Türschalter [1-4]
 
 There's also (external) JAMMA adapter - 4th board filled with resistors and diodes.
-
 
 
 Funny Land de Luxe
@@ -159,12 +78,11 @@ Quick Jack administration/service mode:
 */
 
 #include "emu.h"
-#include "cpu/m68000/m68000.h"
-#include "machine/mc68681.h"
+#include "adp_steuereinheit.h"
+#include "adp_sus.h"
+#include "videocontroller.h"
 #include "machine/microtch.h"
-#include "machine/msm6242.h"
-#include "machine/nvram.h"
-#include "sound/ay8910.h"
+#include "screen.h"
 #include "video/bt48x.h"
 #include "video/hd63484.h"
 #include "emupal.h"
@@ -180,12 +98,9 @@ public:
 	adp_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
 		m_microtouch(*this, "microtouch"),
-		m_maincpu(*this, "maincpu"),
-		m_duart(*this, "duart"),
-		m_acrtc(*this, "acrtc"),
-		m_screen(*this, "screen"),
-		m_palette(*this, "palette"),
-		m_nvram(*this, "nvram"),
+		m_sus(*this, "sus"),
+		m_steuereinheit(*this, "steuereinheit"),
+		m_video(*this, "videocontroller0"),
 		m_in0(*this, "IN0")
 	{ }
 
@@ -197,97 +112,17 @@ public:
 	void skattva(machine_config &config);
 
 protected:
-	virtual void machine_start() override ATTR_COLD;
-	virtual void machine_reset() override ATTR_COLD;
-
 private:
-	required_device<microtouch_device> m_microtouch;
-	required_device<cpu_device> m_maincpu;
-	required_device<mc68681_device> m_duart;
-	required_device<hd63484_device> m_acrtc;
-	required_device<screen_device> m_screen;
-	required_device<device_palette_interface> m_palette;
-	required_device<nvram_device> m_nvram;
+	void adp_common(machine_config &config);
+	optional_device<microtouch_device> m_microtouch;
+	required_device<adp_sus_device> m_sus;
+	required_device<adp_steuereinheit_device> m_steuereinheit;
+	required_device<adp_videocontroller_device> m_video;
 	required_ioport m_in0;
-
-	/* misc */
-	uint8_t m_mux_data;
-
-	/* devices */
+	uint8_t m_mux_data = 0;
 	uint16_t input_r();
 	void input_w(uint16_t data);
-	void adp_palette(palette_device &device) const;
-	void fstation_palette(palette_device &device) const;
-	//INTERRUPT_GEN_MEMBER(adp_int);
-	void skattva_nvram_init(nvram_device &nvram, void *base, size_t size);
-
-	void adp_hd63484_map(address_map &map) ATTR_COLD;
-	void fc7_map(address_map &map) ATTR_COLD;
-	void fashiong_hd63484_map(address_map &map) ATTR_COLD;
-	void fstation_hd63484_map(address_map &map) ATTR_COLD;
-	void fstation_mem(address_map &map) ATTR_COLD;
-	void funland_mem(address_map &map) ATTR_COLD;
-	void quickjac_mem(address_map &map) ATTR_COLD;
-	void skattv_mem(address_map &map) ATTR_COLD;
-	void skattva_mem(address_map &map) ATTR_COLD;
 };
-
-void adp_state::skattva_nvram_init(nvram_device &nvram, void *base, size_t size)
-{
-/*
-    00F6FA: 4EB9 0001 A4B2             jsr     $1a4b2.l
-    00F700: 0CB8 2400 0018 E450        cmpi.l  #$24000018, $e450.w
-    00F708: 6606                       bne     $f710
-    00F70A: 4EB9 0001 D7F4             jsr     $1d7f4.l                 ; initializes the HD63484
-    00F710: 11FC 0010 E8AD             move.b  #$10, $e8ad.w
-*/
-	uint16_t *ram = (uint16_t *)base;
-	ram[0x2450 >> 1] = 0x2400;
-	ram[0x2452 >> 1] = 0x0018;
-	ram[0x0000 >> 1] = 0x3141;
-	ram[0x0002 >> 1] = 0x5926;
-}
-
-
-
-/***************************************************************************
-
-    68681 DUART <-> Microtouch touch screen controller communication
-
-***************************************************************************/
-
-void adp_state::fc7_map(address_map &map)
-{
-	map(0xfffff9, 0xfffff9).r(m_duart, FUNC(mc68681_device::get_irq_vector));
-}
-
-void adp_state::machine_start()
-{
-	save_item(NAME(m_mux_data));
-}
-
-void adp_state::machine_reset()
-{
-	m_mux_data = 0;
-}
-
-void adp_state::adp_palette(palette_device &palette) const
-{
-	for (int i = 0; i < palette.entries(); i++)
-	{
-		int const r = 0x21 * BIT(i, 0) + 0x47 * BIT(i, 3) + 0x97 * BIT(i, 0);
-		int const g = 0x21 * BIT(i, 1) + 0x47 * BIT(i, 3) + 0x97 * BIT(i, 1);
-		int const b = 0x21 * BIT(i, 2) + 0x47 * BIT(i, 3) + 0x97 * BIT(i, 2);
-
-		palette.set_pen_color(i, rgb_t(r, g, b));
-	}
-}
-
-void adp_state::fstation_palette(palette_device &palette) const
-{
-	for (int i = 0; i < palette.entries(); i++)
-		palette.set_pen_color(i, rgb_t(pal3bit(i>>5), pal3bit(i>>2), pal2bit(i>>0)));
-}
 
 uint16_t adp_state::input_r()
 {
@@ -303,61 +138,6 @@ void adp_state::input_w(uint16_t data)
 	m_mux_data++;
 	m_mux_data &= 0x0f;
 }
-
-void adp_state::skattv_mem(address_map &map)
-{
-	map(0x000000, 0x0fffff).rom();
-	map(0x800080, 0x800083).rw(m_acrtc, FUNC(hd63484_device::read16), FUNC(hd63484_device::write16));
-	map(0x800100, 0x800101).rw(FUNC(adp_state::input_r), FUNC(adp_state::input_w));
-	map(0x800140, 0x800143).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_data_w)).umask16(0x00ff); //18b too
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
-	map(0xffc000, 0xffffff).ram().share("nvram");
-}
-
-void adp_state::skattva_mem(address_map &map)
-{
-	map(0x000000, 0x03ffff).rom();
-	map(0x400000, 0x40001f).rw("rtc", FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
-	map(0x800080, 0x800083).rw(m_acrtc, FUNC(hd63484_device::read16), FUNC(hd63484_device::write16));
-	map(0x800100, 0x800101).portr(m_in0);
-	map(0x800140, 0x800143).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_data_w)).umask16(0x00ff); //18b too
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
-	map(0xffc000, 0xffffff).ram().share("nvram");
-}
-
-void adp_state::quickjac_mem(address_map &map)
-{
-	map(0x000000, 0x01ffff).rom();
-	map(0x400000, 0x40001f).rw("rtc", FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
-	map(0x800080, 0x800083).rw(m_acrtc, FUNC(hd63484_device::read16), FUNC(hd63484_device::write16)); // bad
-	map(0x800100, 0x800101).portr(m_in0);
-	map(0x800140, 0x800143).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_data_w)).umask16(0x00ff); //18b too
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
-	map(0xff0000, 0xffffff).ram().share("nvram");
-}
-
-void adp_state::funland_mem(address_map &map)
-{
-	map(0x000000, 0x0fffff).rom();
-	map(0x400000, 0x40001f).rw("rtc", FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
-	map(0x800080, 0x800083).rw(m_acrtc, FUNC(hd63484_device::read16), FUNC(hd63484_device::write16));
-	map(0x800088, 0x80008f).m(m_palette, FUNC(bt481_device::map)).umask16(0x00ff);
-	map(0x800100, 0x800101).portr(m_in0);
-	map(0x800140, 0x800143).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_data_w)).umask16(0x00ff); //18b too
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
-	map(0xfc0000, 0xffffff).ram().share("nvram");
-}
-
-void adp_state::fstation_mem(address_map &map)
-{
-	map(0x000000, 0x0fffff).rom();
-	map(0x800080, 0x800083).rw(m_acrtc, FUNC(hd63484_device::read16), FUNC(hd63484_device::write16));
-	map(0x800100, 0x800101).rw(FUNC(adp_state::input_r), FUNC(adp_state::input_w));
-	map(0x800140, 0x800143).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_data_w)).umask16(0x00ff); //18b too
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
-	map(0xfc0000, 0xffffff).ram().share("nvram");
-}
-
 
 static INPUT_PORTS_START( quickjac )
 	PORT_START("PA")
@@ -386,8 +166,8 @@ INPUT_PORTS_END
 static INPUT_PORTS_START( skattv )
 	PORT_START("PA")
 	PORT_BIT( 0x9f, IP_ACTIVE_HIGH, IPT_UNKNOWN )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("screen", FUNC(screen_device::hblank))
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("screen", FUNC(screen_device::vblank))
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("videocontroller0:screen", FUNC(screen_device::hblank))
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("videocontroller0:screen", FUNC(screen_device::vblank))
 
 	PORT_START("DSW1")
 	PORT_BIT( 0x0001, IP_ACTIVE_LOW,  IPT_COIN5    )
@@ -439,8 +219,8 @@ INPUT_PORTS_END
 static INPUT_PORTS_START( skattva )
 	PORT_START("PA")
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN1 )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("screen", FUNC(screen_device::hblank))
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("screen", FUNC(screen_device::vblank))
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("videocontroller0:screen", FUNC(screen_device::hblank))
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("videocontroller0:screen", FUNC(screen_device::vblank))
 	PORT_BIT( 0x9e, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
 	PORT_START("IN0")
@@ -465,8 +245,8 @@ static INPUT_PORTS_START( fstation )
 	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 )
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_COIN1 )
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("screen", FUNC(screen_device::hblank))
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("screen", FUNC(screen_device::vblank))
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("videocontroller0:screen", FUNC(screen_device::hblank))
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("videocontroller0:screen", FUNC(screen_device::vblank))
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN )
 
 	PORT_START("DSW1")
@@ -523,104 +303,73 @@ INTERRUPT_GEN_MEMBER(adp_state::adp_int)
 }
 */
 
-void adp_state::adp_hd63484_map(address_map &map)
-{
-	map(0x00000, 0x1ffff).mirror(0x60000).ram();
-	map(0x80000, 0x9ffff).mirror(0x60000).rom().region("gfx1", 0);
-}
-
-void adp_state::fashiong_hd63484_map(address_map &map)
-{
-	map(0x00000, 0x1ffff).mirror(0x60000).ram();
-	map(0x80000, 0xfffff).rom().region("gfx1", 0);
-}
-
-void adp_state::fstation_hd63484_map(address_map &map)
-{
-	map(0x00000, 0x7ffff).rom().region("gfx1", 0);
-	map(0x80000, 0xfffff).ram();
-}
-
 void adp_state::quickjac(machine_config &config)
 {
-	M68000(config, m_maincpu, 8000000);
-	m_maincpu->set_addrmap(AS_PROGRAM, &adp_state::quickjac_mem);
-	m_maincpu->set_addrmap(m68000_device::AS_CPU_SPACE, &adp_state::fc7_map);
+	ADP_SUS_RTC(config, m_sus, 0);
+	adp_common(config);
+	ADP_VIDEOCONTROLLER(config, m_video, 0);
+	m_steuereinheit->input_callback().set_ioport("IN0");
+	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
+	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
+}
 
-	MC68681(config, m_duart, XTAL(8'664'000) / 2);
-	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_4);
-	m_duart->a_tx_cb().set(m_microtouch, FUNC(microtouch_device::rx));
-	m_duart->inport_cb().set_ioport("DSW1");
-
-	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_duart, FUNC(mc68681_device::rx_a_w));
-
-	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
-
-	MSM6242(config, "rtc", XTAL(32'768));
-	//rtc.out_int_handler().set(FUNC(adp_state::rtc_irq));
-
-	SCREEN(config, m_screen);
-	m_screen->set_refresh_hz(60);
-	m_screen->set_vblank_time(ATTOSECONDS_IN_USEC(2500));
-	m_screen->set_size(384, 280);
-	m_screen->set_visarea_full();
-	m_screen->set_screen_update("acrtc", FUNC(hd63484_device::update_screen));
-	m_screen->set_palette(m_palette);
-
-	PALETTE(config, m_palette, FUNC(adp_state::adp_palette), 0x10);
-
-	HD63484(config, m_acrtc).set_addrmap(0, &adp_state::adp_hd63484_map);
-
-	SPEAKER(config, "mono").front_center();
-	ym2149_device &aysnd(YM2149(config, "aysnd", 3686400/2));
-	aysnd.port_a_read_callback().set_ioport("PA");
-	aysnd.add_route(ALL_OUTPUTS, "mono", 0.10);
+void adp_state::adp_common(machine_config &config)
+{
+	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
+	m_steuereinheit->psg().port_a_read_callback().set_ioport("PA");
+	m_steuereinheit->duart_input_callback().set_ioport("DSW1");
 }
 
 void adp_state::skattv(machine_config &config)
 {
-	quickjac(config);
-	m_maincpu->set_addrmap(AS_PROGRAM, &adp_state::skattv_mem);
+	ADP_SUS_TK(config, m_sus, 0);
+	adp_common(config);
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx0");
+	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
+	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
+	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
+	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
 }
 
 void adp_state::skattva(machine_config &config)
 {
-	quickjac(config);
-	m_maincpu->set_addrmap(AS_PROGRAM, &adp_state::skattva_mem);
-	m_nvram->set_custom_handler(FUNC(adp_state::skattva_nvram_init));
+	ADP_SUS_RTC(config, m_sus, 0).set_skattva_nvram_init();
+	adp_common(config);
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx0");
+	m_steuereinheit->input_callback().set_ioport("IN0");
+	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
+	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
 }
 
 void adp_state::fashiong(machine_config &config)
 {
-	skattv(config);
-	m_acrtc->set_addrmap(0, &adp_state::fashiong_hd63484_map);
+	ADP_SUS_TK(config, m_sus, 0);
+	adp_common(config);
+	ADP_VIDEOCONTROLLER(config, m_video, 0);
+	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
+	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
+	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
+	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
 }
 
 void adp_state::funland(machine_config &config)
 {
-	quickjac(config);
-
-	m_maincpu->set_addrmap(AS_PROGRAM, &adp_state::funland_mem);
-
-	BT481(config.replace(), m_palette);
-
-	m_acrtc->set_addrmap(0, &adp_state::fstation_hd63484_map);
-	m_acrtc->set_auto_configure_screen(false);
+	ADP_SUS_RTC(config, m_sus, 0);
+	adp_common(config);
+	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0);
+	m_steuereinheit->input_callback().set_ioport("IN0");
+	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
+	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
 }
 
 void adp_state::fstation(machine_config &config)
 {
-	quickjac(config);
-
-	m_maincpu->set_addrmap(AS_PROGRAM, &adp_state::fstation_mem);
-
-	m_screen->set_size(640, 480);
-	m_screen->set_visarea_full();
-
-	PALETTE(config.replace(), m_palette, FUNC(adp_state::fstation_palette), 0x100);
-
-	m_acrtc->set_addrmap(0, &adp_state::fstation_hd63484_map);
-	m_acrtc->set_auto_configure_screen(false);
+	ADP_SUS_TK(config, m_sus, 0);
+	adp_common(config);
+	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0).set_high_resolution(true);
+	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
+	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
 }
 
 
