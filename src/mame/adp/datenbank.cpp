@@ -590,6 +590,7 @@ void datenbank_state::db512(machine_config &config)
 void datenbank_state::funland(machine_config &config)
 {
 	db512(config);
+	ADP_STEUEREINHEIT(config, "steuereinheit", 0);
 	m_duart->inport_cb().set([this]() { return ioport("DUART_IN")->read() | (m_zlk_data ? 0x08 : 0x00); });
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);
@@ -1852,10 +1853,10 @@ ROM_END
 
 } // anonymous namespace
 
-GAMEL(1998, showdec1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Showdown",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1999, brisant,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Brisant",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(2004, asiasun,    0, funland, asiasun, datenbank_state, empty_init, ROT0, "Stella",   "Asian Sun",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(2006, siriusje,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Sirius Jackpot Nug",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 1998, showdec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Showdown",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 1999, brisant,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Brisant",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, asiasun,   0, funland, asiasun, datenbank_state, empty_init, ROT0, "Stella",   "Asian Sun",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2006, siriusje,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Sirius Jackpot Nug",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 
 GAMEL( 2007, adp10cc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "ADP 1002 - New Star CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, adp100c2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "ADP 1002 - New Star Jackpot C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
