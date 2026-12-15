@@ -74,6 +74,7 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 	m_shift_cb(*this),
 	m_duart_output_cb(*this),
 	m_duart_input_cb(*this, 0xff),
+	m_psg_port_a_cb(*this, 0xff),
 	m_serial_a_tx_cb(*this),
 	m_serial_b_tx_cb(*this),
 	m_irq_cb(*this)
@@ -91,7 +92,9 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 
 	SPEAKER(config, "mono").front_center();
 	AD7224(config, m_dac, 0).add_route(ALL_OUTPUTS, "mono", 0.85);
-	YM2149(config, m_psg, 3'686'400 / 2).add_route(ALL_OUTPUTS, "mono", 0.90);
+	ay8910_device &psg(YM2149(config, m_psg, 3'686'400 / 2));
+	psg.add_route(ALL_OUTPUTS, "mono", 0.90);
+	psg.port_a_read_callback().set(FUNC(adp_steuereinheit_device::psg_port_a_r));
 	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan");
 	ADP_BUS(config, m_serienplan[1], adp_bus_devices, "serienplan");
 }
@@ -135,15 +138,15 @@ u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
 void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 {
 	u16 const address = offset << 1;
-	u8 const value = data;
+	u8 const value = ACCESSING_BITS_0_7 ? data : data >> 8;
 	switch (address & 0x1c0)
 	{
 	case 0x000:
-		if (ACCESSING_BITS_0_7)
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
 			m_dac->data_w(value);
 		break;
 	case 0x0c0:
-		if (ACCESSING_BITS_0_7)
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
 		{
 			for (unsigned slot = 0; slot < 2; ++slot)
 			{
@@ -164,11 +167,11 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 		m_serienplan[1]->enable_w(BIT(value, 7));
 		break;
 	case 0x140:
-		if (ACCESSING_BITS_0_7)
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
 			m_psg->address_data_w((address >> 1) & 1, value);
 		break;
 	case 0x180:
-		if (ACCESSING_BITS_0_7)
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
 			m_duart->write((address >> 1) & 0x0f, value);
 		break;
 	}

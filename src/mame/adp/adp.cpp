@@ -317,7 +317,7 @@ void adp_state::adp_common(machine_config &config)
 {
 	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
 	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
-	m_steuereinheit->psg().port_a_read_callback().set_ioport("PA");
+	m_steuereinheit->psg_port_a_callback().set_ioport("PA");
 	m_steuereinheit->duart_input_callback().set_ioport("DSW1");
 }
 

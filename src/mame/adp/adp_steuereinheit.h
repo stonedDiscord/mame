@@ -108,6 +108,7 @@ public:
 	auto shift_callback() { return m_shift_cb.bind(); }
 	auto duart_output_callback() { return m_duart_output_cb.bind(); }
 	auto duart_input_callback() { return m_duart_input_cb.bind(); }
+	auto psg_port_a_callback() { return m_psg_port_a_cb.bind(); }
 	auto irq_callback() { return m_irq_cb.bind(); }
 	auto serial_a_tx_callback() { return m_serial_a_tx_cb.bind(); }
 	auto serial_b_tx_callback() { return m_serial_b_tx_cb.bind(); }
@@ -119,7 +120,6 @@ public:
 
 	u8 irq_vector_r();
 	mc68681_device &duart() const { return *m_duart; }
-	ay8910_device &psg() const { return *m_psg; }
 
 protected:
 	virtual void device_add_mconfig(machine_config &config) override ATTR_COLD;
@@ -128,6 +128,7 @@ protected:
 private:
 	void duart_output_w(u8 data);
 	u8 duart_input_r();
+	u8 psg_port_a_r() { return m_psg_port_a_cb(); }
 	void serial_a_tx_w(int state) { m_serial_a_tx_cb(state); }
 	void serial_b_tx_w(int state) { m_serial_b_tx_cb(state); }
 	void irq_w(int state);
@@ -141,6 +142,7 @@ private:
 	devcb_write8 m_shift_cb;
 	devcb_write8 m_duart_output_cb;
 	devcb_read8 m_duart_input_cb;
+	devcb_read8 m_psg_port_a_cb;
 	devcb_write_line m_serial_a_tx_cb;
 	devcb_write_line m_serial_b_tx_cb;
 	devcb_write_line m_irq_cb;

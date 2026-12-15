@@ -90,8 +90,6 @@ void adp_sus_device::program_map(address_map &map)
 	else
 		map(0xff0000, 0xffffff).ram().share("nvram");
 	map(0x800000, 0xbfffff).rw(m_steuereinheit, FUNC(adp_steuereinheit_device::read), FUNC(adp_steuereinheit_device::write));
-	map(0x800140, 0x800143).rw(m_steuereinheit, FUNC(adp_steuereinheit_device::read), FUNC(adp_steuereinheit_device::write));
-	map(0x800180, 0x80019f).rw(m_steuereinheit, FUNC(adp_steuereinheit_device::read), FUNC(adp_steuereinheit_device::write));
 }
 
 void adp_sus_device::cpu_space_map(address_map &map)
