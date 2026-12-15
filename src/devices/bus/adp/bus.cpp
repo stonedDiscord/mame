@@ -12,6 +12,7 @@ adp_bus_device::adp_bus_device(machine_config const &mconfig, char const *tag, d
 	, device_single_card_slot_interface<device_adp_bus_interface>(mconfig, *this)
 	, m_card(nullptr)
 	, m_data(0)
+	, m_latch_cb(*this)
 {
 }
 
@@ -51,8 +52,14 @@ void device_adp_bus_interface::output_data(int state)
 		m_port->return_data_w(state);
 }
 
+void device_adp_bus_interface::output_latch(u8 data)
+{
+	if (m_port)
+		m_port->latch_w(data);
+}
+
 void adp_bus_devices(device_slot_interface &device)
 {
-	device.option_add("keyboard", ADP_SERVICE_KEYBOARD);
+	device.option_add("servicet", ADP_SERVICE_KEYBOARD);
 	device.option_add("serienplan", ADP_SERIENPLAN);
 }
