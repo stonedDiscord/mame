@@ -199,12 +199,6 @@ void datenbank_state::anz_strobe()
 
 void datenbank_state::update_digits()
 {
-	// Showdown's position table at $43e6e lists the buffer offset and
-	// field selector for each digit, starting with the rightmost digit
-	// of each counter. Convert the ROM's two font wirings to a-g order.
-	static constexpr int fields[] = { 2, 1, 3, 0, 2, 1, 3, 0 };
-	static constexpr int positions[] = { 6, 5, 5, 5, 5, 6, 6, 6 };
-
 	uint8_t decoded[4][8];
 	for (int field = 0; field < 4; ++field)
 	{
