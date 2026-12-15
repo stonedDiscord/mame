@@ -29,7 +29,7 @@ public:
 	stellafr_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
 		m_steuereinheit(*this, "steuereinheit"),
-		m_anzdigit(*this, "anzdigit%u%u", 0U, 0U),
+		m_anzdigit(*this, "anzdigit%u_%u", 0U, 0U),
 		m_anzled(*this, "anzled%u", 0U),
 		m_magnet(*this, "magnet%u", 0U),
 		m_lamps(*this, "lamp%u_%u", 0U, 0U),
@@ -61,6 +61,7 @@ private:
 	uint16_t m_mux1;
 	uint8_t m_anz2;
 	uint16_t m_mux2;
+	uint8_t m_serienplan0 = 0;
 	uint8_t m_strobe = 0;
 	uint8_t m_anz_bank = 0;
 	uint8_t m_anz_cycle = 0;
@@ -70,6 +71,8 @@ private:
 	uint8_t mux_r();
 	void mux_w(uint8_t data);
 	void mux_strobe_w(uint8_t data);
+	void serienplan0_w(uint8_t data);
+	void serienplan1_w(uint8_t data);
 	void anz_strobe();
 	static uint8_t seg_remap(int field, uint8_t data);
 	void duart_output_w(uint8_t data);
@@ -114,20 +117,12 @@ void stellafr_state::mux_strobe_w(uint8_t data)
 {
 	bool enanz1 = BIT(data, board::U5_ENANZ1); //enable 7seg
 	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
-	bool enmux2 = BIT(data, board::U5_ENMUX2);
 
 	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
 		m_anz_bank = 0;
 
 	if (enanz1 && !BIT(m_strobe, board::U5_ENANZ1))
 		anz_strobe();
-
-	if (enmux1 && !BIT(m_strobe, board::U5_ENMUX1) && !BIT(m_mux1, 15))
-		lamps_w(BIT(m_mux1, 12, 3), m_mux1);
-
-	if (enmux2 && !BIT(m_strobe, board::U5_ENMUX2) && !BIT(m_mux2, 15))
-		lamps_w(8 + BIT(m_mux2, 12, 3), m_mux2);
-
 	m_strobe = data;
 }
 
@@ -189,6 +184,20 @@ void stellafr_state::duart_output_w(uint8_t data)
 	m_leds[1] = !BIT(data, board::PORT_O_SDA);
 }
 
+void stellafr_state::serienplan0_w(uint8_t data)
+{
+	m_serienplan0 = data;
+}
+
+void stellafr_state::serienplan1_w(uint8_t data)
+{
+	if (BIT(data, 7))
+		return;
+
+	uint8_t const row = ~BIT(data, 4, 3) & 0x07;
+	lamps_w(row, m_serienplan0 | (BIT(data, 0, 4) << 8));
+}
+
 void stellafr_state::controller_output_w(offs_t, u16 data, u16 mem_mask)
 {
 	mux_w(ACCESSING_BITS_0_7 ? data : data >> 8);
@@ -203,6 +212,7 @@ void stellafr_state::machine_start()
 	save_item(NAME(m_anz1));
 	save_item(NAME(m_anz2));
 	save_item(NAME(m_mux2));
+	save_item(NAME(m_serienplan0));
 	save_item(NAME(m_mux1));
 	save_item(NAME(m_strobe));
 	save_item(NAME(m_anz_bank));
@@ -220,6 +230,7 @@ void stellafr_state::machine_reset()
 	m_anz1 = 0;
 	m_anz2 = 0;
 	m_mux2 = 0;
+	m_serienplan0 = 0;
 	m_mux1 = 0;
 	m_strobe = 0;
 	m_anz_bank = 0;
@@ -248,6 +259,8 @@ void stellafr_state::sus_tk(machine_config &config)
 	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux_strobe_w));
 	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
 	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
+	m_steuereinheit->serienplan_callback(0).set(FUNC(stellafr_state::serienplan0_w));
+	m_steuereinheit->serienplan_callback(1).set(FUNC(stellafr_state::serienplan1_w));
 }
 
 void stellafr_state::sus_rtc(machine_config &config)
@@ -260,6 +273,8 @@ void stellafr_state::sus_rtc(machine_config &config)
 	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux_strobe_w));
 	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
 	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
+	m_steuereinheit->serienplan_callback(0).set(FUNC(stellafr_state::serienplan0_w));
+	m_steuereinheit->serienplan_callback(1).set(FUNC(stellafr_state::serienplan1_w));
 }
 
 ROM_START( actionf2 )

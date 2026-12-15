@@ -69,7 +69,7 @@ license:CC0-1.0
 			<repeat count="4">
 				<param name="digit" start="0" increment="1" />
 				<param name="y" start="26" increment="8" />
-				<element name="anzdigit~anz~~digit~" ref="digit">
+				<element name="anzdigit~anz~_~digit~" ref="digit">
 					<bounds x="~x~" y="~y~" width="7" height="6" />
 				</element>
 			</repeat>

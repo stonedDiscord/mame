@@ -88,7 +88,7 @@ public:
 		m_rtc(*this, "rtc"),
 		m_zlk(*this, "zlk"),
 		m_dac(*this, "dac"),
-		m_anzdigit(*this, "anzdigit%u%u", 0U, 0U),
+		m_anzdigit(*this, "anzdigit%u_%u", 0U, 0U),
 		m_lamps(*this, "lamp%u_%u", 0U, 0U),
 		m_leds(*this, "led%u", 0U),
 		m_in0(*this, "IN0")
