@@ -5,93 +5,13 @@
 Stella
 German Fruit Machines / Gambling Machines
 
-CPU Board:
-----------
- ____________________________________________________________
- |           ______________  ______________     ___________ |
- | 74HC245N  | t1 i       |  |KM681000ALP7|     |+        | |
- | 74HC573   |____________|  |____________|     |  3V Bat | |
- |                                              |         | |
- |           ______________  ______________     |        -| |
- |           | t1 ii      |  |KM681000ALP7|     |_________| |
- |     |||   |____________|  |____________| |||             |
- |     |||   ___________                    |||  M62X42B    |
- | X   |||   |         |                    |||             |
- |     |||   |68EC000 8|  74HC32   74HC245  |||  MAX691CPE  |
- |     |||   |         |  74AC138  74HC573  |||    74HC32   |
- |           |         |                                    |
- | 74HC573   |_________|  74HC08   74HC10  74HC32  74HC21   |
- |__________________________________________________________|
-
-Parts:
-
- 68EC000FN8         - Motorola 68k CPU
- KM681000ALP7       - 128K X 8 Bit Low Power CMOS Static RAM
- OKIM62X42B         - Real-time Clock ic With Built-in Crystal
- MAX691CPE          - P Reset ic With Watchdog And Battery Switchover
- X                    - 8MHz xtal
- 3V Bat             - Lithium 3V power module
-
-Sound  and I/O board:
----------------------
-"Steuereinheit 68000"
- _________________________________________________________________________________
- |                        TS271CN    74HC02                        ****  ****    |
- |*         74HC573      ________________                          P1    P2     *|
- |*                      | YM2149F      |                                       *|
- |*         74HC574  ||| |______________|   74HC393  74HC4015 ||| MX7224KN      *|
- |P3                 |||                                      |||              P6|
- |*         74HC245  ||| ________________   3.6864M  74HC125  ||| TL7705ACP     *|
- |*   L4974A         ||| |SCN68681C1N40 |                     |||               *|
- |*                  ||| |______________|   74HC32   74AC138  |||               *|
- |P7                 |||                                      |||              P8|
- |*                        TC428CPA                                             *|
- |*                                                                             *|
- |*    P11  P12    P13    P14       P15   P16   P17      P18   P19   P20  P21   *|
- |P9   **** *****  *****  ****  OO  ****  ****  *******  ****  ****  ***  *** P10|
- |_______________________________________________________________________________|
-
-Parts:
-
- YM2149F         - Yamaha PSG
- SCN68681C1N40   - Dual Asynchronous Receiver/transmitter (DUART);
- TS271CN         - Programmable Low Power CMOS Single Op-amp
- MX7224KN        - Maxim CMOS 8-bit DAC with Output Amplifier
- TL7705ACP       - Supply Voltage Supervisor
- TC428CPA        - Dual CMOS High-speed Driver
- L4974A          - ST 3.5A Switching Regulator
- OO              - LEDs (red); "Fehlerdiagnose siehe Fehlertable"
-
-Connectors:
-
- Two connectors to link with Video Board
- P1  - Türöffnungen [1-6]
- P2  - PSG In/Out [1-6]
- P3  - Lautsprecher [1-6]
- P6  - Service - Test Gerät [1-6]
- P7  - Maschine [1-8]
- P8  - Münzeinheit [1-8]
- P9  - Akzeptor [1-4]
- P10 - Fadenfoul [1-4]
- P11 - Netzteil [1-5]
- P12 - Serienplan [1-8]
- P13 - Serienplan 2 [1-8]
- P14 - Münzeinheit 2 [1-8]
- P15 - I2C-Bus [1-4]
- P16 - Kodierg. [1-4]
- P17 - TTL-Ein-/Ausgänge (PSG-Port) [1-10]
- P18 - RS485 Aus [1-2]
- P19 - RS485 Ein [1-2]
- P20 - Serielle-S. [1-5]
- P21 - Türschalter [1-4]
-
-
 */
 
 
 #include "emu.h"
 #include "cpu/m68000/m68000.h"
 #include "machine/mc68681.h"
+#include "adp_steuereinheit.h"
 #include "machine/msm6242.h"
 #include "machine/nvram.h"
 #include "sound/ay8910.h"
@@ -105,89 +25,7 @@ Connectors:
 
 namespace {
 
-enum
-{
-	PORT_I_SDA,
-	PORT_I_COIN,
-	PORT_I_IP2, //bridged to IP5
-	PORT_I_MISO,
-	PORT_I_DOOR,
-	PORT_I_IP5
-};
-
-enum
-{
-	PORT_O_ALARM,
-	PORT_O_EN_COIN,
-	PORT_O_EN_SPK,
-	PORT_O_PROT_OD,
-	PORT_O_SCL,
-	PORT_O_LED0,
-	PORT_O_SDA,
-	PORT_O_SPZ
-};
-
-enum
-{
-	PORT_A_IO0,
-	PORT_A_IO1,
-	PORT_A_IO2,
-	PORT_A_IO3,
-	PORT_A_IO4,
-	PORT_A_IO5,
-	PORT_A_RESET,
-	PORT_A_DOOR_SIN
-};
-
-enum
-{
-	PORT_B_IO0,
-	PORT_B_IO1,
-	PORT_B_DAC,
-	PORT_B_COIN_AW,
-	PORT_B_RS485_OUT_EN,
-	PORT_B_RS485_IN_EN,
-	PORT_B_DOOR_SCK,
-	PORT_B_DOOR_SOUT
-};
-
-// outputs
-enum
-{
-	U1_1MA, //shared with output to service keyboard
-	U1_2MA,
-	U1_ME,
-	U1_D3OUT,
-	U1_ANZ1,
-	U1_MUX1,
-	U1_ANZ2,
-	U1_MUX2
-};
-
-enum
-{
-	U5_EN1MA, //shared with output to coin unit 1
-	U5_EN2MA,
-	U5_AW1,
-	U5_AW2,
-	U5_ENANZ1, //shared with output to service keyboard
-	U5_ENMUX1,
-	U5_ENANZ2, //shared with output to coin unit 2
-	U5_ENMUX2
-};
-
-// inputs
-enum
-{
-	U10_OUTLI,
-	U10_OUTEMP,
-	U10_OUTMA,
-	U10_OUTST,
-	U10_OUTT,
-	U10_OUTT2,
-	U10_EMP2,
-	U10_LI2
-};
+using board = adp_steuereinheit_device;
 
 class stellafr_state : public driver_device
 {
@@ -256,14 +94,14 @@ uint8_t stellafr_state::mux_r()
 
 	uint8_t data = 0x00;
 
-	if (li)   data |= (1 << U10_OUTLI);
-	if (emp)  data |= (1 << U10_OUTEMP);
-	if (ma)   data |= (1 << U10_OUTMA);
-	if (st)   data |= (1 << U10_OUTST);
-	if (t)    data |= (1 << U10_OUTT);
-	if (t2)   data |= (1 << U10_OUTT2);
-	if (emp2) data |= (1 << U10_EMP2);
-	if (li2)  data |= (1 << U10_LI2);
+	if (li)   data |= (1 << board::port_u10::U10_OUTLI);
+	if (emp)  data |= (1 << board::port_u10::U10_OUTEMP);
+	if (ma)   data |= (1 << board::port_u10::U10_OUTMA);
+	if (st)   data |= (1 << board::port_u10::U10_OUTST);
+	if (t)    data |= (1 << board::port_u10::U10_OUTT);
+	if (t2)   data |= (1 << board::port_u10::U10_OUTT2);
+	if (emp2) data |= (1 << board::port_u10::U10_EMP2);
+	if (li2)  data |= (1 << board::port_u10::U10_LI2);
 
 	return data;
 }
@@ -281,14 +119,14 @@ void stellafr_state::lamps_w(uint8_t row, uint16_t data)
 
 void stellafr_state::mux_w(uint8_t data)
 {
-	bool enma1  = BIT(data,U5_EN1MA);
-	bool enma2  = BIT(data,U5_EN2MA);
-	bool aw1    = BIT(data,U5_AW1);
-	bool aw2    = BIT(data,U5_AW2);
-	bool enanz1 = BIT(data,U5_ENANZ1); //enable 7seg
-	bool enmux1 = BIT(data,U5_ENMUX1); //enable lamps/buttons
-	bool enanz2 = BIT(data,U5_ENANZ2);
-	bool enmux2 = BIT(data,U5_ENMUX2);
+	bool enma1  = BIT(data, board::U5_EN1MA);
+	bool enma2  = BIT(data, board::U5_EN2MA);
+	bool aw1    = BIT(data, board::U5_AW1);
+	bool aw2    = BIT(data, board::U5_AW2);
+	bool enanz1 = BIT(data, board::U5_ENANZ1); //enable 7seg
+	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
+	bool enanz2 = BIT(data, board::U5_ENANZ2);
+	bool enmux2 = BIT(data, board::U5_ENMUX2);
 
 	if (enma1)
 		; // LOG("1MA %d\n",m_ma1);
@@ -316,20 +154,20 @@ void stellafr_state::mux2_w(uint8_t data)
 {
 	// anz goes into one 74hc4094
 	// mux has 2 chained for lamp cols 0 - 11, 3 bits for lz encoded and EnSDAp
-	m_ma1   = (m_ma1   << 1) | BIT(data,U1_1MA);
-	m_ma2   = (m_ma2   << 1) | BIT(data,U1_2MA);
-	m_me    = (m_me    << 1) | BIT(data,U1_ME);
-	m_data3 = (m_data3 << 1) | BIT(data,U1_D3OUT);
-	m_anz1  = (m_anz1  << 1) | BIT(data,U1_ANZ1);
-	m_mux1  = (m_mux1  << 1) | BIT(data,U1_MUX1);
-	m_anz2  = (m_anz2  << 1) | BIT(data,U1_ANZ2);
-	m_mux2  = (m_mux2  << 1) | BIT(data,U1_MUX2);
+	m_ma1   = (m_ma1   << 1) | BIT(data, board::U1_1MA);
+	m_ma2   = (m_ma2   << 1) | BIT(data, board::U1_2MA);
+	m_me    = (m_me    << 1) | BIT(data, board::U1_ME);
+	m_data3 = (m_data3 << 1) | BIT(data, board::U1_D3OUT);
+	m_anz1  = (m_anz1  << 1) | BIT(data, board::U1_ANZ1);
+	m_mux1  = (m_mux1  << 1) | BIT(data, board::U1_MUX1);
+	m_anz2  = (m_anz2  << 1) | BIT(data, board::U1_ANZ2);
+	m_mux2  = (m_mux2  << 1) | BIT(data, board::U1_MUX2);
 }
 
 void stellafr_state::duart_output_w(uint8_t data)
 {
-	m_leds[0] = !BIT(data, PORT_O_LED0);
-	m_leds[1] = !BIT(data, PORT_O_SDA);
+	m_leds[0] = !BIT(data, board::PORT_O_LED0);
+	m_leds[1] = !BIT(data, board::PORT_O_SDA);
 }
 
 void stellafr_state::ay8910_portb_w(uint8_t data)
@@ -738,7 +576,7 @@ ROM_END
 } // anonymous namespace
 
 GAMEL(1993, actionf2, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Action (F2)",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1993, disc4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1993, disc4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc4000 )
 GAMEL(1993, jack4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jackpot 4000",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, jumbo400, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jumbo 400",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, multif2,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi (F2)",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
