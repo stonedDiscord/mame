@@ -62,13 +62,13 @@ license:CC0-1.0
 		<element name="magnet0" ref="magnet_ind"><bounds x="94" y="21" width="4" height="3" /></element><!-- L -->
 		<element name="magnet1" ref="magnet_ind"><bounds x="100" y="21" width="4" height="3" /></element><!-- R -->
 
-		<!-- Eight ANZ chains, with four digits per chain -->
+		<!-- Eight ANZ chains horizontally, four digits vertically -->
 		<repeat count="8">
 			<param name="anz" start="0" increment="1" />
-			<param name="y" start="26" increment="4" />
+			<param name="x" start="2" increment="9" />
 			<repeat count="4">
 				<param name="digit" start="0" increment="1" />
-				<param name="x" start="65" increment="-9" />
+				<param name="y" start="26" increment="8" />
 				<element name="anzdigit~anz~~digit~" ref="digit">
 					<bounds x="~x~" y="~y~" width="7" height="6" />
 				</element>
