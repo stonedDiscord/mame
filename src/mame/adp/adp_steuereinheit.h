@@ -109,6 +109,7 @@ public:
 	auto duart_output_callback() { return m_duart_output_cb.bind(); }
 	auto duart_input_callback() { return m_duart_input_cb.bind(); }
 	auto psg_port_a_callback() { return m_psg_port_a_cb.bind(); }
+	auto serienplan_callback(unsigned slot) { return m_serienplan_cb[slot].bind(); }
 	auto irq_callback() { return m_irq_cb.bind(); }
 	auto serial_a_tx_callback() { return m_serial_a_tx_cb.bind(); }
 	auto serial_b_tx_callback() { return m_serial_b_tx_cb.bind(); }
@@ -129,6 +130,8 @@ private:
 	void duart_output_w(u8 data);
 	u8 duart_input_r();
 	u8 psg_port_a_r() { return m_psg_port_a_cb(); }
+	void serienplan0_w(u8 data) { m_serienplan_cb[0](data); }
+	void serienplan1_w(u8 data) { m_serienplan_cb[1](data); }
 	void serial_a_tx_w(int state) { m_serial_a_tx_cb(state); }
 	void serial_b_tx_w(int state) { m_serial_b_tx_cb(state); }
 	void irq_w(int state);
@@ -137,12 +140,14 @@ private:
 	required_device<ay8910_device> m_psg;
 	required_device<ad7224_device> m_dac;
 	required_device_array<adp_bus_device, 2> m_serienplan;
+	required_device<adp_bus_device> m_servicet;
 	devcb_read16 m_input_cb;
 	devcb_write16 m_output_cb;
 	devcb_write8 m_shift_cb;
 	devcb_write8 m_duart_output_cb;
 	devcb_read8 m_duart_input_cb;
 	devcb_read8 m_psg_port_a_cb;
+	devcb_write8 m_serienplan_cb[2];
 	devcb_write_line m_serial_a_tx_cb;
 	devcb_write_line m_serial_b_tx_cb;
 	devcb_write_line m_irq_cb;

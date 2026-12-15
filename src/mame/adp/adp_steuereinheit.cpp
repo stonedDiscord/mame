@@ -69,12 +69,14 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 	m_psg(*this, "aysnd"),
 	m_dac(*this, "dac"),
 	m_serienplan(*this, "serienplan%u", 0U),
+	m_servicet(*this, "servicet"),
 	m_input_cb(*this, 0xffff),
 	m_output_cb(*this),
 	m_shift_cb(*this),
 	m_duart_output_cb(*this),
 	m_duart_input_cb(*this, 0xff),
 	m_psg_port_a_cb(*this, 0xff),
+	m_serienplan_cb{{*this}, {*this}},
 	m_serial_a_tx_cb(*this),
 	m_serial_b_tx_cb(*this),
 	m_irq_cb(*this)
@@ -95,8 +97,9 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	ay8910_device &psg(YM2149(config, m_psg, 3'686'400 / 2));
 	psg.add_route(ALL_OUTPUTS, "mono", 0.90);
 	psg.port_a_read_callback().set(FUNC(adp_steuereinheit_device::psg_port_a_r));
-	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan");
-	ADP_BUS(config, m_serienplan[1], adp_bus_devices, "serienplan");
+	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan0_w));
+	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr).latch_callback().set(FUNC(adp_steuereinheit_device::serienplan1_w));
+	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
 }
 
 void adp_steuereinheit_device::device_start()
@@ -128,7 +131,8 @@ u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
 	u16 const address = offset << 1;
 	switch (address & 0x1c0)
 	{
-	case 0x100: return m_input_cb(0, mem_mask);
+	case 0x100:
+		return (m_input_cb(0, mem_mask) & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
 	case 0x140: return 0xff00 | m_psg->data_r();
 	case 0x180: return 0xff00 | m_duart->read((address >> 1) & 0x0f);
 	default: return 0xffff;
@@ -159,10 +163,17 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 				m_serienplan[slot]->clock_w(0);
 			}
 			m_shift_cb(value);
+			// J6 EnST shares the U5 output with EnANZ.
+			m_servicet->enable_w(BIT(value, U5_ENANZ1));
 		}
 		break;
 	case 0x100:
 		m_output_cb(0, data, mem_mask);
+		// J6 DataST is U1 D0. Model the distributed EXTCLK-derived
+		// shift pulse at the I/O write, as for the other U1 shift chains.
+		m_servicet->data_w(BIT(value, U1_1MA));
+		m_servicet->clock_w(1);
+		m_servicet->clock_w(0);
 		m_serienplan[0]->enable_w(BIT(value, 5));
 		m_serienplan[1]->enable_w(BIT(value, 7));
 		break;
