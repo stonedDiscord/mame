@@ -88,8 +88,7 @@ public:
 		m_rtc(*this, "rtc"),
 		m_zlk(*this, "zlk"),
 		m_dac(*this, "dac"),
-		m_digits(*this, "digit%u", 0U),
-		m_dbg(*this, "dbg%u", 0U),
+		m_anzdigit(*this, "anzdigit%u", 0U),
 		m_lamps(*this, "lamp%u_%u", 0U, 0U),
 		m_leds(*this, "led%u", 0U),
 		m_in0(*this, "IN0")
@@ -109,8 +108,7 @@ private:
 	required_device<rtc4543_device> m_rtc;
 	required_device<zulassungskarte2_device> m_zlk;
 	required_device<ad7224_device> m_dac;
-	output_finder<8> m_digits;
-	output_finder<32> m_dbg;
+	output_finder<32> m_anzdigit;
 	output_finder<16,12> m_lamps;
 	output_finder<2> m_leds;
 	required_ioport m_in0;
@@ -216,12 +214,9 @@ void datenbank_state::update_digits()
 			decoded[field][position] = BIT(field, 0)
 				? bitswap<7>(segments, 4, 1, 6, 5, 7, 3, 2)
 				: bitswap<7>(segments, 3, 4, 2, 1, 0, 6, 5);
-			m_dbg[field * 8 + position] = decoded[field][position];
+			m_anzdigit[field * 8 + position] = decoded[field][position];
 		}
 	}
-
-	for (int digit = 0; digit < 8; ++digit)
-		m_digits[digit] = decoded[fields[digit]][positions[digit]];
 }
 
 void datenbank_state::aw_w(bool second, bool data)

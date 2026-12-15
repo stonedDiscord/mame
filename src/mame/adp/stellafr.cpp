@@ -37,8 +37,10 @@ public:
 		m_duart(*this, "duart"),
 		m_nvram(*this, "nvram"),
 		m_dac(*this, "dac"),
-		m_digits(*this, "digit%u", 0U),
-		m_lamps(*this, "lamp%u", 0U),
+		m_anzdigit(*this, "anzdigit%u", 0U),
+		m_anzled(*this, "anzled%u", 0U),
+		m_magnet(*this, "magnet%u", 0U),
+		m_lamps(*this, "lamp%u_%u", 0U, 0U),
 		m_leds(*this, "led%u", 0U),
 		m_in0(*this, "IN0")
 	{ }
@@ -55,8 +57,10 @@ private:
 	required_device<mc68681_device> m_duart;
 	required_device<nvram_device> m_nvram;
 	required_device<ad7224_device> m_dac;
-	output_finder<8> m_digits;
-	output_finder<128> m_lamps;
+	output_finder<32> m_anzdigit;
+	output_finder<5> m_anzled;
+	output_finder<2> m_magnet;
+	output_finder<16, 12> m_lamps;
 	output_finder<2> m_leds;
 	required_ioport m_in0;
 
@@ -67,11 +71,18 @@ private:
 	uint8_t m_anz1;
 	uint16_t m_mux1;
 	uint8_t m_anz2;
-	uint8_t m_mux2;
+	uint16_t m_mux2;
+	uint8_t m_strobe = 0;
+	uint8_t m_anz_bank = 0;
+	uint8_t m_anz_cycle = 0;
+	int m_anz_prevpos = -1;
+	uint8_t m_seg[4][8]{};
 
 	uint8_t mux_r();
 	void mux_w(uint8_t data);
 	void mux2_w(uint8_t data);
+	void anz_strobe();
+	static uint8_t seg_remap(int field, uint8_t data);
 	void duart_output_w(uint8_t data);
 	void ay8910_portb_w(uint8_t data);
 	void lamps_w(uint8_t row, uint16_t data);
@@ -110,48 +121,74 @@ uint8_t stellafr_state::mux_r()
 void stellafr_state::lamps_w(uint8_t row, uint16_t data)
 {
 	LOG("Row %d\n",row);
-	for (int i = 0; i < 8; i++)
-	{
-		uint8_t lamp_index = (row * 10) + i;
-		bool lamp_value = BIT(data, i);
-		m_lamps[lamp_index] = lamp_value;
-	}
-}
-
-void stellafr_state::mux_w(uint8_t data)
-{
-	bool enma1  = BIT(data, board::U5_EN1MA);
-	bool enma2  = BIT(data, board::U5_EN2MA);
-	bool aw1    = BIT(data, board::U5_AW1);
-	bool aw2    = BIT(data, board::U5_AW2);
-	bool enanz1 = BIT(data, board::U5_ENANZ1); //enable 7seg
-	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
-	bool enanz2 = BIT(data, board::U5_ENANZ2);
-	bool enmux2 = BIT(data, board::U5_ENMUX2);
-
-	if (enma1)
-		; // LOG("1MA %d\n",m_ma1);
-	if (enma1)
-		; // LOG("ME %d\n",m_me);
-	if (enma2)
-		; // LOG("2MA %d\n",m_ma2);
-	if (enanz1)
-		; // LOG("ANZ1 %d\n",m_anz1); //main 7seg led out
-	if (enanz1)
-		; // LOG("ST %d\n",m_ma1);
-	if (enmux1)
-		lamps_w((m_mux1 >> 12) & 0x07, m_mux1 & 0x0FFF); //main lamps out
-	if (enanz2)
-		; // LOG("ANZ2 %d\n",m_anz2);
-	if (enmux2)
-		; // LOG("MUX2 %d\n",m_mux2);
-	if (aw1)
-		;
-	if (aw2)
-		;
+	for (int column = 0; column < 12; column++)
+		m_lamps[row][column] = BIT(data, column);
 }
 
 void stellafr_state::mux2_w(uint8_t data)
+{
+	bool enanz1 = BIT(data, board::U5_ENANZ1); //enable 7seg
+	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
+	bool enmux2 = BIT(data, board::U5_ENMUX2);
+
+	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
+		m_anz_bank = 0;
+
+	if (enanz1 && !BIT(m_strobe, board::U5_ENANZ1))
+		anz_strobe();
+
+	if (enmux1 && !BIT(m_strobe, board::U5_ENMUX1) && !BIT(m_mux1, 15))
+		lamps_w(BIT(m_mux1, 12, 3), m_mux1);
+
+	if (enmux2 && !BIT(m_strobe, board::U5_ENMUX2) && !BIT(m_mux2, 15))
+		lamps_w(8 + BIT(m_mux2, 12, 3), m_mux2);
+
+	m_strobe = data;
+}
+
+uint8_t stellafr_state::seg_remap(int field, uint8_t data)
+{
+	if (field & 1)
+		return bitswap<8>(data, 0, 4, 1, 6, 5, 7, 3, 2);
+	return bitswap<8>(data, 7, 3, 4, 2, 1, 0, 6, 5);
+}
+
+void stellafr_state::anz_strobe()
+{
+	int const select = m_anz_bank ? ((m_mux1 >> 12) & 0x0f) : ((m_mux1 >> 4) & 0x0f);
+	int const position = 7 - (select & 7);
+	int const module = position >= 4;
+	if (!m_anz_bank)
+	{
+		if (!position && (m_anz_prevpos == 7))
+			m_anz_cycle ^= 1;
+		m_anz_prevpos = position;
+	}
+	int const field = (m_anz_cycle << 1) | module;
+	int const segment = ((position & 3) * 2) + m_anz_bank;
+	for (int digit = 0; digit < 8; ++digit)
+	{
+		if (BIT(m_anz1, 7 - digit))
+			m_seg[field][digit] |= 1 << segment;
+		else
+			m_seg[field][digit] &= ~(1 << segment);
+		m_anzdigit[field * 8 + digit] = seg_remap(field, m_seg[field][digit]) & 0x7f;
+	}
+
+	static constexpr std::array<std::pair<uint8_t, uint8_t>, 8> panel = {{
+		{ 2, 4 }, { 1, 2 }, { 3, 2 }, { 0, 2 }, { 2, 2 }, { 1, 4 }, { 3, 4 }, { 0, 4 }
+	}};
+
+	uint8_t const aux = m_seg[3][3];
+	for (unsigned i = 0; i < 4; ++i)
+		m_anzled[i] = BIT(aux, i);
+	m_anzled[4] = BIT(aux, 7);
+	m_magnet[0] = BIT(aux, 4);
+	m_magnet[1] = BIT(aux, 5);
+	m_anz_bank ^= 1;
+}
+
+void stellafr_state::mux_w(uint8_t data)
 {
 	// anz goes into one 74hc4094
 	// mux has 2 chained for lamp cols 0 - 11, 3 bits for lz encoded and EnSDAp
@@ -215,12 +252,36 @@ void stellafr_state::fc7_map(address_map &map)
 
 void stellafr_state::machine_start()
 {
+	save_item(NAME(m_ma1));
+	save_item(NAME(m_ma2));
+	save_item(NAME(m_me));
+	save_item(NAME(m_data3));
+	save_item(NAME(m_anz1));
+	save_item(NAME(m_anz2));
+	save_item(NAME(m_mux2));
 	save_item(NAME(m_mux1));
+	save_item(NAME(m_strobe));
+	save_item(NAME(m_anz_bank));
+	save_item(NAME(m_anz_cycle));
+	save_item(NAME(m_anz_prevpos));
+	save_item(NAME(m_seg));
 }
 
 void stellafr_state::machine_reset()
 {
+	m_ma1 = 0;
+	m_ma2 = 0;
+	m_me = 0;
+	m_data3 = 0;
+	m_anz1 = 0;
+	m_anz2 = 0;
+	m_mux2 = 0;
 	m_mux1 = 0;
+	m_strobe = 0;
+	m_anz_bank = 0;
+	m_anz_cycle = 0;
+	m_anz_prevpos = -1;
+	std::memset(m_seg, 0, sizeof(m_seg));
 }
 
 static INPUT_PORTS_START( stellafr )
@@ -417,7 +478,7 @@ ROM_END
 
 ROM_START( m55f1 )
 	ROM_REGION( 0x100000, "maincpu", ROMREGION_ERASEFF )
-	ROM_LOAD16_BYTE( "mega_fifty_five_i_f1.u2", 0x00000, 0x10000, CRC(03d66f2a) SHA1(e1ad377c47be1c1969a6ac7d0e9cb515bb51496b) )
+	ROM_LOAD16_BYTE( "mega_fifty_five_i_f1.u2", 0x00000, 0x10000, CRC(3e6ddc88) SHA1(172b448425d8d1d9088fd84d67617c71b067ba5c) )
 	ROM_LOAD16_BYTE( "mega_fifty_five_ii_f1.u6", 0x00001, 0x10000, CRC(2e63e382) SHA1(b6e666b289a4b2ae0bc90a14dbf55a50bf02c12d) )
 ROM_END
 
@@ -577,7 +638,7 @@ ROM_END
 } // anonymous namespace
 
 GAMEL(1993, actionf2, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Action (F2)",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1993, disc4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc4000 )
+GAMEL(1993, disc4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, jack4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jackpot 4000",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, jumbo400, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jumbo 400",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, multif2,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi (F2)",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
