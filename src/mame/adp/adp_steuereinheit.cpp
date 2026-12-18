@@ -58,8 +58,47 @@ Connectors:
 #include "emu.h"
 #include "adp_steuereinheit.h"
 #include "bus/adp/bus.h"
+#include "bus/rs232/rs232.h"
+#include "machine/microtch.h"
 
 #include "speaker.h"
+
+namespace {
+
+class adp_microtouch_device : public device_t, public device_rs232_port_interface
+{
+public:
+	adp_microtouch_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
+
+	virtual void input_txd(int state) override { m_touch->rx(state); }
+
+protected:
+	virtual void device_start() override { }
+	virtual void device_add_mconfig(machine_config &config) override
+	{
+		MICROTOUCH(config, m_touch, 9600).stx().set([this](int state) { output_rxd(state); });
+	}
+
+private:
+	required_device<microtouch_device> m_touch;
+};
+
+DEFINE_DEVICE_TYPE_PRIVATE(ADP_MICROTOUCH, device_rs232_port_interface, adp_microtouch_device, "adp_microtouch", "ADP MicroTouch Touchscreen")
+
+adp_microtouch_device::adp_microtouch_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
+	device_t(mconfig, ADP_MICROTOUCH, tag, owner, clock),
+	device_rs232_port_interface(mconfig, *this),
+	m_touch(*this, "touch")
+{
+}
+
+void serial_a_devices(device_slot_interface &slot)
+{
+	default_rs232_devices(slot);
+	slot.option_add("microtouch", ADP_MICROTOUCH);
+}
+
+} // anonymous namespace
 
 DEFINE_DEVICE_TYPE(ADP_STEUEREINHEIT, adp_steuereinheit_device, "adp_steuereinheit", "ADP Steuereinheit")
 
@@ -87,7 +126,6 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 	m_duart_input_cb(*this, 0xff),
 	m_psg_port_a_cb(*this, 0xff),
 	m_serienplan_cb{{*this}, {*this}},
-	m_serial_a_tx_cb(*this),
 	m_serial_b_tx_cb(*this),
 	m_irq_cb(*this)
 {
@@ -100,8 +138,11 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	m_duart->irq_cb().set(FUNC(adp_steuereinheit_device::irq_w));
 	m_duart->outport_cb().set(FUNC(adp_steuereinheit_device::duart_output_w));
 	m_duart->inport_cb().set(FUNC(adp_steuereinheit_device::duart_input_r));
-	m_duart->a_tx_cb().set(FUNC(adp_steuereinheit_device::serial_a_tx_w));
 	m_duart->b_tx_cb().set(FUNC(adp_steuereinheit_device::serial_b_tx_w));
+
+	rs232_port_device &port(RS232_PORT(config, "rs232", serial_a_devices, "printer"));
+	m_duart->a_tx_cb().set(port, FUNC(rs232_port_device::write_txd));
+	port.rxd_handler().set(m_duart, FUNC(mc68681_device::rx_a_w));
 
 	SPEAKER(config, "mono").front_center();
 	AD7224(config, m_dac, 0).add_route(ALL_OUTPUTS, "mono", 0.85);
@@ -113,6 +154,11 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
 	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr)
 		.multidrop_callback().set([this](u16 data) { coin_rx(*m_duart, data); });
+}
+
+void adp_steuereinheit_device::set_microtouch()
+{
+	subdevice<rs232_port_device>("rs232")->set_default_option("microtouch");
 }
 
 // DUART B multidrop framing isn't exposed on the serial pins yet. Sample
