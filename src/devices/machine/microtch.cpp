@@ -287,12 +287,19 @@ void microtouch_device::device_start()
 void microtouch_device::rcv_complete()
 {
 	receive_register_extract();
-	m_rx_buffer[m_rx_buffer_ptr] = get_received_char();
-	m_rx_buffer_ptr++;
-	if (m_rx_buffer_ptr == 16)
-		return;
+	uint8_t const data = get_received_char();
 
-	if (m_rx_buffer_ptr > 0 && m_rx_buffer[m_rx_buffer_ptr-1] == 0x0d)
+	// Resynchronise on SOH and ignore unframed or overlong commands.
+	if (data == 0x01)
+		m_rx_buffer_ptr = 0;
+	else if (!m_rx_buffer_ptr || m_rx_buffer_ptr >= std::size(m_rx_buffer))
+	{
+		m_rx_buffer_ptr = 0;
+		return;
+	}
+
+	m_rx_buffer[m_rx_buffer_ptr++] = data;
+	if (data == 0x0d)
 	{
 		if (VERBOSE)
 		{
