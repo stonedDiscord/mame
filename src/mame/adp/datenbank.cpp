@@ -207,7 +207,8 @@ void datenbank_state::update_digits()
 			decoded[field][position] = BIT(field, 0)
 				? bitswap<7>(segments, 4, 1, 6, 5, 7, 3, 2)
 				: bitswap<7>(segments, 3, 4, 2, 1, 0, 6, 5);
-			m_anzdigit[position][field] = decoded[field][position];
+			// Publish in 4094 output order (Anzout0 = QP0).
+			m_anzdigit[7 - position][field] = decoded[field][position];
 		}
 	}
 }

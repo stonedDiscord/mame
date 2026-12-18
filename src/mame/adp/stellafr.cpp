@@ -18,6 +18,7 @@ German Fruit Machines / Gambling Machines
 #include "disc4000.lh"
 #include "m55f1.lh"
 #include "stellafr.lh"
+#include "sunny.lh"
 
 namespace {
 
@@ -192,7 +193,8 @@ void stellafr_state::anz_strobe()
 			m_seg[field][digit] |= 1 << segment;
 		else
 			m_seg[field][digit] &= ~(1 << segment);
-		m_anzdigit[digit][field] = seg_remap(field, m_seg[field][digit]) & 0x7f;
+		// Publish in 4094 output order (Anzout0 = QP0).
+		m_anzdigit[7 - digit][field] = seg_remap(field, m_seg[field][digit]) & 0x7f;
 	}
 
 	uint8_t const aux = m_seg[3][3];
@@ -626,7 +628,7 @@ GAMEL(1994, st_vulkn, 0,        sus_tk,  stellafr, stellafr_state, empty_init, R
 GAMEL(1994, suprdisc, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Super Disc",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1995, multmult, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi Multi",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1995, dscjkpot, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc Jackpot",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1995, sunny,    0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Sunny",                 MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1995, sunny,    0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Sunny",                 MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_sunny )
 GAMEL(1995, swing,    0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Swing",                 MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1996, bigjkpot, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Big Jackpot",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1994, jmbojmbf, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Jumbo Jumbo Fun",       MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )

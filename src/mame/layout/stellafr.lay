@@ -47,11 +47,6 @@ license:CC0-1.0
 			<bounds left="0" right="132" top="0" bottom="60" />
 		</element>
 
-<!-- ===== in-machine panel (per Fehlertabelle + cabinet) =====
-     8 digits: Sonderspiele/Serien (digit5..7) + Münzspeicher (digit0..4).
-     The driver sources each from a (field,pos) table in anz_strobe() - adjust
-     there to match the real wiring; the dbg grid below shows the raw data. -->
-
 		<!-- coin-accept LEDs + Freispiele (the extra 74HC4094 on the ANZ chain) -->
 		<element name="anzled0" ref="coin_led"><bounds x="48" y="21" width="3" height="3" /></element><!-- 0,10 -->
 		<element name="anzled1" ref="coin_led"><bounds x="55" y="21" width="3" height="3" /></element><!-- 1 DM -->
@@ -62,7 +57,7 @@ license:CC0-1.0
 		<element name="magnet0" ref="magnet_ind"><bounds x="94" y="21" width="4" height="3" /></element><!-- L -->
 		<element name="magnet1" ref="magnet_ind"><bounds x="100" y="21" width="4" height="3" /></element><!-- R -->
 
-		<!-- Eight ANZ chains horizontally, four digits vertically -->
+		<!-- Physical Anzout0 through Anzout7 from left to right, four fields vertically -->
 		<repeat count="8">
 			<param name="anz" start="0" increment="1" />
 			<param name="x" start="2" increment="9" />
