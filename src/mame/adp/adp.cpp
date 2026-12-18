@@ -313,7 +313,7 @@ void adp_state::quickjac(machine_config &config)
 {
 	ADP_SUS_RTC(config, m_sus, 0);
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0);
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
 	m_steuereinheit->input_callback().set_ioport("IN0");
 	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
 	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
@@ -322,6 +322,8 @@ void adp_state::quickjac(machine_config &config)
 void adp_state::adp_common(machine_config &config)
 {
 	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_steuereinheit->video_read_callback().set(m_video, FUNC(adp_videocontroller_device::read));
+	m_steuereinheit->video_write_callback().set(m_video, FUNC(adp_videocontroller_device::write));
 	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
 	m_steuereinheit->psg_port_a_callback().set_ioport("PA");
 	m_steuereinheit->duart_input_callback().set([this]() { return ioport("DSW1")->read() | (ioport("DOOR")->read() ^ 0x10); });
@@ -331,7 +333,7 @@ void adp_state::skattv(machine_config &config)
 {
 	ADP_SUS_TK(config, m_sus, 0);
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx1");
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
 	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
 	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
 	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
@@ -342,7 +344,7 @@ void adp_state::skattva(machine_config &config)
 {
 	ADP_SUS_RTC(config, m_sus, 0).set_skattva_nvram_init();
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx1");
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
 	m_steuereinheit->input_callback().set_ioport("IN0");
 	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
 	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
@@ -371,7 +373,7 @@ void adp_state::funland(machine_config &config)
 
 void adp_state::fstation(machine_config &config)
 {
-	ADP_SUS_TK(config, m_sus, 0);
+	ADP_SUS_TK(config, m_sus, 0).set_large_nvram();
 	adp_common(config);
 	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0).set_high_resolution(true).set_auto_configure_screen(false);
 	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
@@ -385,8 +387,8 @@ ROM_START( quickjac )
 	ROM_LOAD16_BYTE( "quick_jack_index_a.2.u6", 0x00001, 0x10000, CRC(210cb89b) SHA1(8eac60d40b60e845f9c02fee6c447f125ba5d1ab) )
 
 	ROM_REGION16_BE( 0x100000, "gfx1", 0 )
-	ROM_LOAD16_BYTE( "quick_jack_video_inde_a.1.u2", 0x80000, 0x20000, CRC(73c27fc6) SHA1(12429bc0009b7754e08d2b6a5e1cd8251ab66e2d) )
-	ROM_LOAD16_BYTE( "quick_jack_video_inde_a.2.u6", 0x80001, 0x20000, CRC(61d55be2) SHA1(bc17dc91fd1ef0f862eb0d7dbbbfa354a8403eb8) )
+	ROM_LOAD16_BYTE( "quick_jack_video_inde_a.1.u2", 0x00000, 0x20000, CRC(73c27fc6) SHA1(12429bc0009b7754e08d2b6a5e1cd8251ab66e2d) )
+	ROM_LOAD16_BYTE( "quick_jack_video_inde_a.2.u6", 0x00001, 0x20000, CRC(61d55be2) SHA1(bc17dc91fd1ef0f862eb0d7dbbbfa354a8403eb8) )
 ROM_END
 
 ROM_START(sbsoli)
@@ -405,8 +407,8 @@ ROM_START( skattv )
 	ROM_LOAD16_BYTE( "f2_ii.u6", 0x00001, 0x20000, CRC(0db1d2d5) SHA1(a29b0299352e0b2b713caf02aa7978f2a4b34e37) )
 
 	ROM_REGION16_BE( 0x100000, "gfx1", 0 )
-	ROM_LOAD16_BYTE( "f1_i.u2", 0x80000, 0x20000, CRC(4869a889) SHA1(ad9f3fcdfd3630f9ad5b93a9d2738de9fc3514d3) )
-	ROM_LOAD16_BYTE( "f1_ii.u5", 0x80001, 0x20000, CRC(17681537) SHA1(133685854b2080aaa3d0cced0287bc454d1f3bfc) )
+	ROM_LOAD16_BYTE( "f1_i.u2", 0x00000, 0x20000, CRC(4869a889) SHA1(ad9f3fcdfd3630f9ad5b93a9d2738de9fc3514d3) )
+	ROM_LOAD16_BYTE( "f1_ii.u5", 0x00001, 0x20000, CRC(17681537) SHA1(133685854b2080aaa3d0cced0287bc454d1f3bfc) )
 ROM_END
 
 ROM_START( skattva )
@@ -415,8 +417,8 @@ ROM_START( skattva )
 	ROM_LOAD16_BYTE( "skat_tv_version_ts3.2.u6", 0x00001, 0x20000, CRC(4f927832) SHA1(bbe013005fd00dd42d12939eab5c80ec44a54b71) )
 
 	ROM_REGION16_BE( 0x100000, "gfx1", 0 )
-	ROM_LOAD16_BYTE( "skat_tv_videoprom_t2.1.u2", 0x80000, 0x20000, CRC(de6f275b) SHA1(0c396fa4d1975c8ccc4967d330b368c0697d2124) )
-	ROM_LOAD16_BYTE( "skat_tv_videoprom_t2.2.u5", 0x80001, 0x20000, CRC(af3e60f9) SHA1(c88976ea42cf29a092fdee18377b32ffe91e9f33) )
+	ROM_LOAD16_BYTE( "skat_tv_videoprom_t2.1.u2", 0x00000, 0x20000, CRC(de6f275b) SHA1(0c396fa4d1975c8ccc4967d330b368c0697d2124) )
+	ROM_LOAD16_BYTE( "skat_tv_videoprom_t2.2.u5", 0x00001, 0x20000, CRC(af3e60f9) SHA1(c88976ea42cf29a092fdee18377b32ffe91e9f33) )
 ROM_END
 
 ROM_START( skattvs1 )
@@ -425,8 +427,8 @@ ROM_START( skattvs1 )
 	ROM_LOAD16_BYTE( "skat_tv_code_2_s1_05.09.1995.u6", 0x00001, 0x20000, CRC(deef7b8c) SHA1(66c706c90d5d88722250db98799b3dbf26b722be) )
 
 	ROM_REGION16_BE( 0x100000, "gfx1", 0 )
-	ROM_LOAD16_BYTE( "f1_i.u2", 0x80000, 0x20000, CRC(4869a889) SHA1(ad9f3fcdfd3630f9ad5b93a9d2738de9fc3514d3) )
-	ROM_LOAD16_BYTE( "f1_ii.u5", 0x80001, 0x20000, CRC(17681537) SHA1(133685854b2080aaa3d0cced0287bc454d1f3bfc) )
+	ROM_LOAD16_BYTE( "f1_i.u2", 0x00000, 0x20000, CRC(4869a889) SHA1(ad9f3fcdfd3630f9ad5b93a9d2738de9fc3514d3) )
+	ROM_LOAD16_BYTE( "f1_ii.u5", 0x00001, 0x20000, CRC(17681537) SHA1(133685854b2080aaa3d0cced0287bc454d1f3bfc) )
 ROM_END
 
 ROM_START( fashiong )
@@ -554,8 +556,8 @@ ROM_START(trumpfas)
 	ROM_LOAD16_BYTE( "trumpf_as_dm_f2_ii.u6", 0x00001, 0x20000, CRC(d39bbd88) SHA1(64f47fd0076845ed3f9f3e84aca3504c110ad8ad))
 
 	ROM_REGION16_BE( 0x100000, "gfx1", 0 )
-	ROM_LOAD16_BYTE( "trumpf_as_video_i.u2", 0x80000, 0x20000, NO_DUMP )
-	ROM_LOAD16_BYTE( "trumpf_as_video_ii.u5", 0x80001, 0x20000, NO_DUMP )
+	ROM_LOAD16_BYTE( "trumpf_as_video_i.u2", 0x00000, 0x20000, NO_DUMP )
+	ROM_LOAD16_BYTE( "trumpf_as_video_ii.u5", 0x00001, 0x20000, NO_DUMP )
 ROM_END
 
 } // Anonymous namespace
