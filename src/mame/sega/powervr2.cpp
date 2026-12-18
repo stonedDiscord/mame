@@ -408,17 +408,17 @@ inline uint32_t powervr2_device::cv_yuv(uint16_t c1, uint16_t c2, int x)
 
 int powervr2_device::uv_wrap(float uv, int size)
 {
-	int iuv = (int)uv;
+	int iuv = int(std::floor(uv));
 	return iuv & (size - 1);
 }
 int powervr2_device::uv_flip(float uv, int size)
 {
-	int iuv = (int)uv;
+	int iuv = int(std::floor(uv));
 	return ((iuv & size) ? ~iuv : iuv) & (size - 1);
 }
 int powervr2_device::uv_clamp(float uv, int size)
 {
-	int iuv = (int)uv;
+	int iuv = int(std::floor(uv));
 	return (iuv > 0) ? (iuv < size) ? iuv : (size - 1) : 0;
 }
 
@@ -3002,6 +3002,11 @@ void powervr2_device::render_tri(bitmap_rgb32 &bitmap, texinfo *ti, const vert *
 {
 	int i0, i1, i2;
 
+	// Virtua Athlete marks vertices it has thrown away with x, y and 1/w at -1e38; the edges and 1/w
+	// would be stepped from that vertex and lose all precision
+	if (!(v[0].w > 0) || !(v[1].w > 0) || !(v[2].w > 0))
+		return;
+
 	sort_vertices(v, &i0, &i1, &i2);
 
 	bool textured = ti->textured;
@@ -4129,9 +4134,11 @@ INPUT_PORTS_START( powervr2 )
 	PORT_CONFNAME( 0x01, 0x00, "Bilinear Filtering" )
 	PORT_CONFSETTING(    0x00, DEF_STR( No ) )
 	PORT_CONFSETTING(    0x01, DEF_STR( Yes ) )
-//	PORT_CONFNAME( 0x02, 0x00, "Disable Render Calls" )
-//	PORT_CONFSETTING(    0x00, DEF_STR( No ) )
-//	PORT_CONFSETTING(    0x02, DEF_STR( Yes ) )
+#if 0
+	PORT_CONFNAME( 0x02, 0x00, "Disable Render Calls" )
+	PORT_CONFSETTING(    0x00, DEF_STR( No ) )
+	PORT_CONFSETTING(    0x02, DEF_STR( Yes ) )
+#endif
 INPUT_PORTS_END
 
 ioport_constructor powervr2_device::device_input_ports() const
