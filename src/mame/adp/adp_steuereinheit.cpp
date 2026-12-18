@@ -49,8 +49,8 @@ Connectors:
  P15 - I2C-Bus [1-4]
  P16 - Kodierg. [1-4]
  P17 - TTL-Ein-/Ausgänge (PSG-Port) [1-10]
- P18 - RS485 Aus [1-2]
- P19 - RS485 Ein [1-2]
+ P18 - RS485 "In" [1-2] (U19 transceiver)
+ P19 - RS485 "Out" [1-2] (U20 receiver only)
  P20 - Serielle-S. [1-5]
  P21 - Türschalter [1-4]
 */
@@ -95,7 +95,8 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 
 void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 {
-	MC68681(config, m_duart, 3'686'400);
+	constexpr XTAL clock = 3.6864_MHz_XTAL; // U11, divided by two by U6 for the PSG
+	MC68681(config, m_duart, clock);
 	m_duart->irq_cb().set(FUNC(adp_steuereinheit_device::irq_w));
 	m_duart->outport_cb().set(FUNC(adp_steuereinheit_device::duart_output_w));
 	m_duart->inport_cb().set(FUNC(adp_steuereinheit_device::duart_input_r));
@@ -104,7 +105,7 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 
 	SPEAKER(config, "mono").front_center();
 	AD7224(config, m_dac, 0).add_route(ALL_OUTPUTS, "mono", 0.85);
-	ay8910_device &psg(YM2149(config, m_psg, 3'686'400 / 2));
+	ay8910_device &psg(YM2149(config, m_psg, clock / 2));
 	psg.add_route(ALL_OUTPUTS, "mono", 0.90);
 	psg.port_a_read_callback().set(FUNC(adp_steuereinheit_device::psg_port_a_r));
 	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan0_w));
@@ -167,7 +168,9 @@ u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
 			data = (data & ~(1 << U10_OUTEMP)) | (m_muenzeinheit->outemp_r() << U10_OUTEMP);
 		return (data & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
 	}
-	case 0x140: return 0xff00 | m_psg->data_r();
+	case 0x140:
+		// U3 drives BC1 high only with A1 low. With BDIR low, BC1 low is inactive.
+		return BIT(address, 1) ? 0xffff : (0xff00 | m_psg->data_r());
 	case 0x180: return 0xff00 | m_duart->read((address >> 1) & 0x0f);
 	default: return 0xffff;
 	}
@@ -189,16 +192,9 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 	case 0x0c0:
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
 		{
-			for (unsigned slot = 0; slot < 2; ++slot)
-			{
-				for (int bit = 7; bit >= 0; --bit)
-				{
-					m_serienplan[slot]->data_w(BIT(value, bit));
-					m_serienplan[slot]->clock_w(0);
-					m_serienplan[slot]->clock_w(1);
-				}
-				m_serienplan[slot]->clock_w(0);
-			}
+			// U5 strobes the ANZ registers on J12 and J13 independently.
+			m_serienplan[0]->enable_w(BIT(value, U5_ENANZ1));
+			m_serienplan[1]->enable_w(BIT(value, U5_ENANZ2));
 			m_shift_cb(value);
 			m_muenzeinheit->aw_w(BIT(value, U5_AW1));
 			m_muenzeinheit->enable_w(BIT(value, U5_EN1ME));
@@ -208,16 +204,19 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 		break;
 	case 0x100:
 		m_output_cb(0, data, mem_mask);
+		// U7 and U18 distribute one EXTCLK-derived pulse after each U1 load.
+		// J6 DataST shares D0 with 1MA. J12/J13 each have a separate ANZ line.
 		m_muenzeinheit->data_w(BIT(value, U1_ME));
-		m_muenzeinheit->clock_w(1);
-		m_muenzeinheit->clock_w(0);
-		// J6 DataST is U1 D0. Model the distributed EXTCLK-derived
-		// shift pulse at the I/O write, as for the other U1 shift chains.
 		m_servicet->data_w(BIT(value, U1_1MA));
-		m_servicet->clock_w(1);
-		m_servicet->clock_w(0);
-		m_serienplan[0]->enable_w(BIT(value, 5));
-		m_serienplan[1]->enable_w(BIT(value, 7));
+		m_serienplan[0]->data_w(BIT(value, U1_ANZ1));
+		m_serienplan[1]->data_w(BIT(value, U1_ANZ2));
+		for (int state : { 1, 0 })
+		{
+			m_muenzeinheit->clock_w(state);
+			m_servicet->clock_w(state);
+			m_serienplan[0]->clock_w(state);
+			m_serienplan[1]->clock_w(state);
+		}
 		break;
 	case 0x140:
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
