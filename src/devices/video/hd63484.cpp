@@ -14,6 +14,7 @@
 
 #include "screen.h"
 
+#include <deque>
 #include <numbers>
 
 
@@ -849,58 +850,47 @@ void hd63484_device::draw_ellipse(int16_t cx, int16_t cy, double dx, double dy, 
 
 void hd63484_device::paint(int16_t sx, int16_t sy)
 {
-/*
-    This is not accurate since real hardware can only paint 4 'unpaintable' areas,
-    the other 'unpaintable' points are pushed into the read FIFO to be processed
-    later by the program, but currently is impossible suspend/resume the command
-    in case the read FIFO is full, so all 'unpaintable' areas are painted.
-    Also CP is not in the correct position after this command.
-*/
-	uint8_t e = BIT(m_cr, 8);
-	uint8_t bpp = get_bpp();
-	uint16_t mask = (1 << bpp) - 1;
-	uint16_t xmask = (16 / bpp) - 1;
+	// TODO: The hardware defers excess spans to the read FIFO. We currently
+	// complete the whole fill here and leave CP unchanged.
+	bool const e = BIT(m_cr, 8);
+	unsigned const bpp = get_bpp();
+	unsigned const ppw = 16 / bpp;
+	uint16_t const mask = (1 << bpp) - 1;
 
-	for (int ydir=0; ydir<2; ydir++)
-		for(uint16_t y=0;y<0x7fff; y++)
-		{
-			bool limit = true;
-			bool unpaintable_up = false;
-			bool unpaintable_dn = false;
+	// Transparent patterns and logical operations can leave a pixel paintable.
+	// Track pixels by video memory address so coordinate wrap cannot revisit them.
+	std::vector<bool> visited(0x100000 * ppw);
+	std::deque<std::pair<int16_t, int16_t>> pending;
+	auto enqueue = [&](int16_t x, int16_t y)
+	{
+		uint32_t offset;
+		uint8_t bit_pos;
+		calc_offset(x, y, offset, bit_pos);
+		unsigned const index = (offset & 0xfffff) * ppw + bit_pos / bpp;
+		if (visited[index])
+			return;
+		visited[index] = true;
 
-			for (int xdir=0; xdir<2; xdir++)
-				for(uint16_t x=0; x<0x7fff; x++)
-				{
-					int16_t px = sx + (xdir ? -x : x);
-					int16_t py = sy + (ydir ? -y : y);
+		uint16_t const dot = (readword(offset) >> bit_pos) & mask;
+		unsigned const shift = (x & (ppw - 1)) * bpp;
+		uint16_t const edge = (m_edg >> shift) & mask;
+		uint16_t const cl0 = (m_cl0 >> shift) & mask;
+		uint16_t const cl1 = (m_cl1 >> shift) & mask;
+		if ((dot == edge) == e && dot != cl0 && dot != cl1)
+			pending.emplace_back(x, y);
+	};
 
-					uint16_t dot = get_dot(px, py);
-					uint16_t edg = (m_edg >> (px & xmask) * bpp) & mask;
-					uint16_t cl0 = (m_cl0 >> (px & xmask) * bpp) & mask;
-					uint16_t cl1 = (m_cl1 >> (px & xmask) * bpp) & mask;
-
-					if ((e && dot != edg) || (!e && dot == edg) || dot == cl0 || dot == cl1)
-						break;
-
-					if ((!ydir && !xdir && x && y) || (xdir && y) || (ydir && x) || (ydir && xdir))
-						set_dot(px, py, px - m_cpx, py - m_cpy);
-
-					dot = get_dot(px, py + 1);
-					if (unpaintable_up && !((e && dot == edg) && (!e && dot != edg) && dot != cl0 && dot != cl1))
-						paint(px, py + 1);
-					else if (!unpaintable_up && ((e && dot != edg) || (!e && dot == edg) || dot == cl0 || dot == cl1))
-						unpaintable_up = true;
-
-					dot = get_dot(px, py - 1);
-					if (unpaintable_dn && !((e && dot == edg) && (!e && dot != edg) && dot != cl0 && dot != cl1))
-						paint(px, py - 1);
-					else if (!unpaintable_dn && ((e && dot != edg) || (!e && dot == edg) || dot == cl0 || dot == cl1))
-						unpaintable_dn = true;
-
-					limit = false;
-				}
-			if (limit)     break;
-		}
+	enqueue(sx, sy);
+	while (!pending.empty())
+	{
+		auto const [x, y] = pending.front();
+		pending.pop_front();
+		set_dot(x, y, x - m_cpx, y - m_cpy);
+		enqueue(x - 1, y);
+		enqueue(x + 1, y);
+		enqueue(x, y - 1);
+		enqueue(x, y + 1);
+	}
 }
 
 uint16_t hd63484_device::command_rpr_exec()
