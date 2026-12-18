@@ -33052,6 +33052,12 @@ mcp_spike
 @source:misc/mjsenpu.cpp
 mjsenpu
 
+@source:misc/modyssey.cpp
+modyssey
+
+@source:misc/mole.cpp
+mole                            // (c) 1982 Yachiyo Electronics, Ltd.
+
 @source:misc/monon_color.cpp
 mononcol
 
