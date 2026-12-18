@@ -83,10 +83,9 @@ void adp_sus_device::program_map(address_map &map)
 {
 	map(0x000000, 0x0fffff).rom().region(":maincpu", 0);
 	if (m_has_rtc)
-	{
 		map(0x400000, 0x40001f).rw(m_rtc, FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
+	if (m_has_rtc || m_large_nvram)
 		map(0xfc0000, 0xffffff).ram().share("nvram");
-	}
 	else
 		map(0xff0000, 0xffffff).ram().share("nvram");
 	map(0x800000, 0xbfffff).rw(m_steuereinheit, FUNC(adp_steuereinheit_device::read), FUNC(adp_steuereinheit_device::write));

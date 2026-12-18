@@ -14,6 +14,7 @@
 class adp_sus_device : public device_t
 {
 public:
+	void set_large_nvram() { m_large_nvram = true; }
 	adp_sus_device &set_skattva_nvram_init(bool enabled = true) { m_skattva_nvram_init = enabled; return *this; }
 
 protected:
@@ -26,6 +27,7 @@ private:
 	void program_map(address_map &map) ATTR_COLD;
 	void cpu_space_map(address_map &map) ATTR_COLD;
 	bool const m_has_rtc;
+	bool m_large_nvram = false;
 	bool m_skattva_nvram_init = false;
 	required_device<m68000_device> m_maincpu;
 	required_device<adp_steuereinheit_device> m_steuereinheit;
