@@ -84,6 +84,7 @@ public:
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
 		m_duart(*this, "duart"),
+		m_muenzeinheit(*this, "muenzeinheit"),
 		m_nvram(*this, "nvram"),
 		m_rtc(*this, "rtc"),
 		m_zlk(*this, "zlk"),
@@ -104,6 +105,7 @@ protected:
 private:
 	required_device<cpu_device> m_maincpu;
 	required_device<mc68681_device> m_duart;
+	required_device<adp_bus_device> m_muenzeinheit;
 	required_device<nvram_device> m_nvram;
 	required_device<rtc4543_device> m_rtc;
 	required_device<zulassungskarte2_device> m_zlk;
@@ -126,7 +128,6 @@ private:
 	uint16_t m_out_mux1 = 0;
 	uint8_t m_out_anz2 = 0;
 	uint16_t m_out_mux2 = 0;
-	uint8_t m_out_aw1 = 0;
 	uint8_t m_out_aw2 = 0;
 
 	uint8_t m_strobe = 0;
@@ -136,7 +137,6 @@ private:
 	uint8_t m_segments[4][8]{};
 
 	uint8_t m_in_li1 = 0;
-	uint8_t m_in_emp1 = 0;
 	uint8_t m_in_ma = 0;
 	uint8_t m_in_st = 0;
 	uint8_t m_in_t1 = 0;
@@ -147,7 +147,6 @@ private:
 	uint8_t mux_r();
 	void anz_strobe();
 	void update_digits();
-	void aw_w(bool second, bool data);
 	void mux_w(uint8_t data);
 	void mux2_w(uint8_t data);
 	void st_w(uint16_t data);
@@ -213,14 +212,6 @@ void datenbank_state::update_digits()
 	}
 }
 
-void datenbank_state::aw_w(bool second, bool data)
-{
-	if (second)
-		m_out_aw2 = (m_out_aw2 << 1) | data;
-	else
-		m_out_aw1 = (m_out_aw1 << 1) | data;
-}
-
 void datenbank_state::lamp_w(bool second, uint16_t data)
 {
 	// LS0-LS11 are followed by the three LZ address bits and EnSDAp.
@@ -249,7 +240,6 @@ void datenbank_state::mux2_w(uint8_t data)
 	{
 		LOG("1MA  %04x\n",m_out_ma1);
 		LOG("ME   %04x\n",m_out_me);
-		m_in_emp1 = 0x00;
 		m_in_li1  = 0x00;
 	}
 
@@ -260,8 +250,9 @@ void datenbank_state::mux2_w(uint8_t data)
 		m_in_li2  = 0x00;
 	}
 
-	aw_w(false, aw1);
-	aw_w(true, aw2);
+	m_muenzeinheit->aw_w(aw1);
+	m_muenzeinheit->enable_w(enme1);
+	m_out_aw2 = (m_out_aw2 << 1) | aw2;
 
 	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
 		m_anz_bank = 0;
@@ -295,7 +286,7 @@ uint8_t datenbank_state::mux_r()
 	uint8_t data = 0x00;
 
 	if (BIT(m_in_li1, 0))   data |= (1 << board::U10_OUTLI1);
-	if (BIT(m_in_emp1, 0))  data |= (1 << board::U10_OUTEMP1);
+	if (m_muenzeinheit->outemp_r()) data |= (1 << board::U10_OUTEMP1);
 	if (BIT(m_in_ma, 0))    data |= (1 << board::port_u10::U10_OUTMA);
 	if (BIT(m_in_st, 0))    data |= (1 << board::port_u10::U10_OUTST);
 	if (BIT(m_in_t1, 0))    data |= (1 << board::U10_OUTT1);
@@ -304,7 +295,6 @@ uint8_t datenbank_state::mux_r()
 	if (BIT(m_in_li2, 0))   data |= (1 << board::port_u10::U10_LI2);
 
 	m_in_li1 = m_in_li1 >> 1;
-	m_in_emp1 = m_in_emp1 >> 1;
 	m_in_ma = m_in_ma >> 1;
 	m_in_st = m_in_st >> 1;
 	m_in_t1 = m_in_t1 >> 1;
@@ -322,6 +312,9 @@ void datenbank_state::mux_w(uint8_t data)
 
 	m_out_ma1   = (m_out_ma1   << 1) | BIT(data, board::U1_1MA); //double
 	m_out_ma2   = (m_out_ma2   << 1) | BIT(data, board::U1_2MA);
+	m_muenzeinheit->data_w(BIT(data, board::U1_ME));
+	m_muenzeinheit->clock_w(1);
+	m_muenzeinheit->clock_w(0);
 	m_out_me    = (m_out_me    << 1) | BIT(data, board::U1_ME);
 	m_out_data3 = (m_out_data3 << 1) | BIT(data, board::U1_D3OUT);
 	m_out_anz1  = (m_out_anz1  << 1) | BIT(data, board::U1_ANZ1);
@@ -438,6 +431,7 @@ void datenbank_state::funland_mem(address_map &map)
 	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
 	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
 	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
+	map(0x800197, 0x800197).lw8(NAME([this](u8 data) { board::coin_tx(*m_duart, *m_muenzeinheit, data); }));
 	// Y7 NC
 	map(0xfff000, 0xffffff).ram();
 	map(0xfff906, 0xfff907).rw(FUNC(datenbank_state::gpt_port_r), FUNC(datenbank_state::gpt_port_w));
@@ -458,6 +452,7 @@ void datenbank_state::mem_map(address_map &map)
 	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
 	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
 	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff); // Y6
+	map(0x800197, 0x800197).lw8(NAME([this](u8 data) { board::coin_tx(*m_duart, *m_muenzeinheit, data); }));
 	// Y7 NC
 	map(0xfff000, 0xffffff).ram();
 	map(0xfff906, 0xfff907).rw(FUNC(datenbank_state::gpt_port_r), FUNC(datenbank_state::gpt_port_w));
@@ -479,7 +474,6 @@ void datenbank_state::machine_start()
 	save_item(NAME(m_out_mux1));
 	save_item(NAME(m_out_anz2));
 	save_item(NAME(m_out_mux2));
-	save_item(NAME(m_out_aw1));
 	save_item(NAME(m_out_aw2));
 	save_item(NAME(m_strobe));
 	save_item(NAME(m_anz_bank));
@@ -564,6 +558,8 @@ void datenbank_state::db512(machine_config &config)
 	RTC4543(config, m_rtc, 32.768_kHz_XTAL);
 
 	MC68681(config, m_duart, 3686400);
+	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr);
+	m_muenzeinheit->multidrop_callback().set([this](u16 data) { board::coin_rx(*m_duart, data); });
 	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_2); // ?
 	m_duart->outport_cb().set(FUNC(datenbank_state::duart_output_w));
 
@@ -585,6 +581,7 @@ void datenbank_state::db512(machine_config &config)
 void datenbank_state::funland(machine_config &config)
 {
 	db512(config);
+	m_muenzeinheit->set_default_option("nri");
 	m_duart->inport_cb().set([this]() { return (ioport("DOOR")->read() ^ 0x10) | (m_zlk_data ? 0x08 : 0x00); });
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);

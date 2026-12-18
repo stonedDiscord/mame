@@ -77,6 +77,7 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 	m_dac(*this, "dac"),
 	m_serienplan(*this, "serienplan%u", 0U),
 	m_servicet(*this, "servicet"),
+	m_muenzeinheit(*this, "muenzeinheit"),
 	m_video_read_cb(*this, 0xffff),
 	m_video_write_cb(*this),
 	m_input_cb(*this, 0xffff),
@@ -109,6 +110,24 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan0_w));
 	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr).latch_callback().set(FUNC(adp_steuereinheit_device::serienplan1_w));
 	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
+	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr)
+		.multidrop_callback().set([this](u16 data) { coin_rx(*m_duart, data); });
+}
+
+// DUART B multidrop framing isn't exposed on the serial pins yet. Sample
+// MR1 at THRB writes and return the ninth bit in the receive FIFO's SR bit 5.
+void adp_steuereinheit_device::coin_tx(mc68681_device &duart, adp_bus_device &port, u8 data)
+{
+	auto &channel = *duart.subdevice<duart_channel>("chb");
+	u8 const mode = channel.read_MR1();
+	if ((mode & 0x18) == 0x18 && BIT(channel.read_chan_reg(1), 2))
+		port.multidrop_w(data | (BIT(mode, 2) << 8));
+	duart.write(0x0b, data);
+}
+
+void adp_steuereinheit_device::coin_rx(mc68681_device &duart, u16 data)
+{
+	duart.subdevice<duart_channel>("chb")->rx_fifo_push(u8(data), BIT(data, 8) ? 0x20 : 0);
 }
 
 void adp_steuereinheit_device::device_start()
@@ -142,7 +161,12 @@ u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
 	{
 	case 0x080: return m_video_read_cb(offset & 0x1f, mem_mask);
 	case 0x100:
-		return (m_input_cb(0, mem_mask) & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
+	{
+		u16 data = m_input_cb(0, mem_mask);
+		if (m_muenzeinheit->get_card_device())
+			data = (data & ~(1 << U10_OUTEMP)) | (m_muenzeinheit->outemp_r() << U10_OUTEMP);
+		return (data & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
+	}
 	case 0x140: return 0xff00 | m_psg->data_r();
 	case 0x180: return 0xff00 | m_duart->read((address >> 1) & 0x0f);
 	default: return 0xffff;
@@ -176,12 +200,17 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 				m_serienplan[slot]->clock_w(0);
 			}
 			m_shift_cb(value);
+			m_muenzeinheit->aw_w(BIT(value, U5_AW1));
+			m_muenzeinheit->enable_w(BIT(value, U5_EN1ME));
 			// J6 EnST shares the U5 output with EnANZ.
 			m_servicet->enable_w(BIT(value, U5_ENANZ1));
 		}
 		break;
 	case 0x100:
 		m_output_cb(0, data, mem_mask);
+		m_muenzeinheit->data_w(BIT(value, U1_ME));
+		m_muenzeinheit->clock_w(1);
+		m_muenzeinheit->clock_w(0);
 		// J6 DataST is U1 D0. Model the distributed EXTCLK-derived
 		// shift pulse at the I/O write, as for the other U1 shift chains.
 		m_servicet->data_w(BIT(value, U1_1MA));
@@ -196,7 +225,12 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 		break;
 	case 0x180:
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
-			m_duart->write((address >> 1) & 0x0f, value);
+		{
+			if ((offset & 0x0f) == 0x0b)
+				coin_tx(*m_duart, *m_muenzeinheit, value);
+			else
+				m_duart->write(offset & 0x0f, value);
+		}
 		break;
 	}
 }

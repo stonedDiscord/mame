@@ -985,8 +985,12 @@ void duart_base_device::write(offs_t offset, uint8_t data)
 		if ((((IPCR>>4) & data) & 0x0f) != 0)
 			set_ISR_bits(INT_INPUT_PORT_CHANGE);
 
-		m_chanA->baud_updated();
-		m_chanB->baud_updated();
+		// Updating the interrupt enables must not reset a transfer in progress.
+		if (BIT(old_acr ^ data, 7))
+		{
+			m_chanA->baud_updated();
+			m_chanB->baud_updated();
+		}
 		m_chanA->update_interrupts();
 		m_chanB->update_interrupts();
 		break;

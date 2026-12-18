@@ -103,6 +103,9 @@ public:
 	static constexpr unsigned U10_OUTT1 = port_u10::U10_OUTT;
 	adp_steuereinheit_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
 
+	static void coin_tx(mc68681_device &duart, adp_bus_device &port, u8 data);
+	static void coin_rx(mc68681_device &duart, u16 data);
+
 	auto video_read_callback() { return m_video_read_cb.bind(); }
 	auto video_write_callback() { return m_video_write_cb.bind(); }
 	auto input_callback() { return m_input_cb.bind(); }
@@ -143,6 +146,7 @@ private:
 	required_device<ad7224_device> m_dac;
 	required_device_array<adp_bus_device, 2> m_serienplan;
 	required_device<adp_bus_device> m_servicet;
+	required_device<adp_bus_device> m_muenzeinheit;
 	devcb_read16 m_video_read_cb;
 	devcb_write16 m_video_write_cb;
 	devcb_read16 m_input_cb;

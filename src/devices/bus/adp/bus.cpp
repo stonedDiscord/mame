@@ -13,6 +13,7 @@ adp_bus_device::adp_bus_device(machine_config const &mconfig, char const *tag, d
 	, m_card(nullptr)
 	, m_data(0)
 	, m_latch_cb(*this)
+	, m_multidrop_cb(*this)
 {
 }
 
@@ -20,6 +21,23 @@ void adp_bus_device::device_start()
 {
 	m_card = get_card_device();
 	save_item(NAME(m_data));
+}
+
+void adp_bus_device::aw_w(int state)
+{
+	if (m_card)
+		m_card->aw_w(state);
+}
+
+int adp_bus_device::outemp_r() const
+{
+	return m_card ? m_card->outemp_r() : 0;
+}
+
+void adp_bus_device::multidrop_w(u16 data)
+{
+	if (m_card)
+		m_card->multidrop_w(data);
 }
 
 void adp_bus_device::data_w(int state)
@@ -44,6 +62,12 @@ device_adp_bus_interface::device_adp_bus_interface(machine_config const &mconfig
 	: device_interface(device, "adpbus")
 	, m_port(dynamic_cast<adp_bus_device *>(device.owner()))
 {
+}
+
+void device_adp_bus_interface::output_multidrop(u16 data)
+{
+	if (m_port)
+		m_port->return_multidrop_w(data);
 }
 
 void device_adp_bus_interface::output_data(int state)
