@@ -192,23 +192,23 @@ authors:stonedDiscord
 
 
 
-		<element name="lamp7_0" ref="button_risk" inputtag="INPUTS" inputmask="0x2">
+		<element name="lamp7_0" ref="button_risk" inputtag="TZ1" inputmask="0x04">
 			<bounds x="50" y="480" width="35" height="35"/>
 		</element>
 
-		<element name="lamp4_0" ref="button_start" inputtag="INPUTS" inputmask="0x80">
+		<element name="lamp4_0" ref="button_start" inputtag="TZ0" inputmask="0x08">
 			<bounds x="145" y="480" width="35" height="35"/>
 		</element>
 
-		<element name="lamp1_5" ref="button_stop" inputtag="INPUTS" inputmask="0x10">
+		<element name="lamp1_5" ref="button_stop" inputtag="TZ0" inputmask="0x04">
 			<bounds x="225" y="480" width="35" height="35"/>
 		</element>
 
-		<element name="lamp3_5" ref="button_stop" inputtag="INPUTS" inputmask="0x8">
+		<element name="lamp3_5" ref="button_stop" inputtag="TZ0" inputmask="0x02">
 			<bounds x="300" y="480" width="35" height="35"/>
 		</element>
 
-		<element name="lamp5_5" ref="button_risk" inputtag="INPUTS" inputmask="0x1">
+		<element name="lamp5_5" ref="button_risk" inputtag="TZ1" inputmask="0x02">
 			<bounds x="395" y="480" width="35" height="35"/>
 		</element>
 
