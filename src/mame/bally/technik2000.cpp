@@ -265,8 +265,8 @@ void t2000_state::t2000(machine_config &config)
 }
 
 ROM_START( bmonop )
-    ROM_REGION( 0x40000, "maincpu", 0 )
-    ROM_LOAD("monopoly.ic2", 0x00000, 0x20000, CRC(ec000687) SHA1(4f8aec5eeece21681b2430c209eede223e30673e))
+	ROM_REGION( 0x40000, "maincpu", 0 )
+	ROM_LOAD("monopoly.ic2", 0x00000, 0x20000, CRC(ec000687) SHA1(4f8aec5eeece21681b2430c209eede223e30673e))
 	ROM_LOAD("monopoly.ic4", 0x20000, 0x20000, CRC(d8c26b59) SHA1(ca78fe99bbba46ee49fcca261947a345e8badb50))
 ROM_END
 
