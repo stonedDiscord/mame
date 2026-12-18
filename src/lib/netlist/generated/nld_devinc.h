@@ -441,6 +441,16 @@
 	NET_REGISTER_DEV(TTL_74377_GATE, name)
 
 // ---------------------------------------------------------------------
+// Source: ../devices/nld_74390.cpp
+// ---------------------------------------------------------------------
+
+// usage       : TTL_74390(name, A, B, MR)
+// auto connect: VCC, GND
+#define TTL_74390(name, ...) \
+	__VA_OPT__(NET_CHECK_PARAM_COUNT(TTL_74390, PNARGS(__VA_ARGS__), 3)) \
+	NET_REGISTER_DEV(TTL_74390, name __VA_OPT__(,) __VA_ARGS__)
+
+// ---------------------------------------------------------------------
 // Source: ../devices/nld_74393.cpp
 // ---------------------------------------------------------------------
 
@@ -1349,9 +1359,25 @@ NETLIST_EXTERNAL(roms_lib)
 #define TTL_74139_GATE(name) \
 	NET_REGISTER_DEV(TTL_74139_GATE, name)
 
-// usage       : TTL_74147_GATE(name)
+// usage       : TTL_74145_GATE(name, )
+#define TTL_74145_GATE(name) \
+	NET_REGISTER_DEV(TTL_74145_GATE, name)
+
+// usage       : TTL_74147_GATE(name, )
 #define TTL_74147_GATE(name) \
 	NET_REGISTER_DEV(TTL_74147_GATE, name)
+
+// usage       : TTL_74148_GATE(name, )
+#define TTL_74148_GATE(name) \
+	NET_REGISTER_DEV(TTL_74148_GATE, name)
+
+// usage       : TTL_74151_GATE(name, )
+#define TTL_74151_GATE(name) \
+	NET_REGISTER_DEV(TTL_74151_GATE, name)
+
+// usage       : TTL_74155A_GATE(name, )
+#define TTL_74155A_GATE(name) \
+	NET_REGISTER_DEV(TTL_74155A_GATE, name)
 
 // usage       : TTL_74148_GATE(name)
 #define TTL_74148_GATE(name) \
@@ -1395,12 +1421,11 @@ NETLIST_EXTERNAL(roms_lib)
 #define TTL_74279B(name) \
 	NET_REGISTER_DEV(TTL_74279B, name)
 
-// usage       : TTL_74368_GATE(name)
-#define TTL_74368_GATE(name) \
-	NET_REGISTER_DEV(TTL_74368_GATE, name)
+// usage       : TTL_74368_GATE(name, )
+#define TTL_74368_GATE(name, ...) \
+	NET_REGISTER_DEV(TTL_74368_GATE, name __VA_OPT__(,) __VA_ARGS__)
 
-// usage       : TTL_9312(name, A, B, C, G, D0, D1, D2, D3, D4, D5, D6, D7)
-// auto connect: VCC, GND
+// usage       : TTL_9312(name, )
 #define TTL_9312(name, ...) \
 	__VA_OPT__(NET_CHECK_PARAM_COUNT(TTL_9312, PNARGS(__VA_ARGS__), 12)) \
 	NET_REGISTER_DEV(TTL_9312, name __VA_OPT__(,) __VA_ARGS__)
@@ -1594,17 +1619,30 @@ NETLIST_EXTERNAL(ttl74xx_lib)
 #define TTL_74139_DIP(name) \
 	NET_REGISTER_DEV(TTL_74139_DIP, name)
 
+// usage       : TTL_74145_DIP(name)
+#define TTL_74145_DIP(name)  \
+	NET_REGISTER_DEV(TTL_74145_DIP, name)
+
 // usage       : TTL_74147_DIP(name)
-#define TTL_74147_DIP(name) \
+#define TTL_74147_DIP(name)  \
 	NET_REGISTER_DEV(TTL_74147_DIP, name)
 
 // usage       : TTL_74148_DIP(name)
-#define TTL_74148_DIP(name) \
+#define TTL_74148_DIP(name)  \
 	NET_REGISTER_DEV(TTL_74148_DIP, name)
 
 // usage       : TTL_74151_DIP(name)
 #define TTL_74151_DIP(name) \
 	NET_REGISTER_DEV(TTL_74151_DIP, name)
+
+// usage       : TTL_74153_DIP(name)
+#define TTL_74153_DIP(name) \
+	NET_REGISTER_DEV(TTL_74153_DIP, name)
+
+// usage       : TTL_74148_DIP(name)
+#define TTL_74148_DIP(name) \
+	NET_REGISTER_DEV(TTL_74148_DIP, name)
+
 
 // usage       : TTL_74153_DIP(name)
 #define TTL_74153_DIP(name) \
@@ -1674,6 +1712,14 @@ NETLIST_EXTERNAL(ttl74xx_lib)
 #define TTL_74290_DIP(name) \
 	NET_REGISTER_DEV(TTL_74290_DIP, name)
 
+// usage       : TTL_74368_DIP(name, )
+#define TTL_74368_DIP(name) \
+	NET_REGISTER_DEV(TTL_74368_DIP, name)
+
+// usage       : TTL_74377_DIP(name, )
+#define TTL_74377_DIP(name) \
+	NET_REGISTER_DEV(TTL_74377_DIP, name)
+
 // usage       : TTL_74293_DIP(name)
 #define TTL_74293_DIP(name) \
 	NET_REGISTER_DEV(TTL_74293_DIP, name)
@@ -1685,6 +1731,14 @@ NETLIST_EXTERNAL(ttl74xx_lib)
 // usage       : TTL_74368_DIP(name)
 #define TTL_74368_DIP(name) \
 	NET_REGISTER_DEV(TTL_74368_DIP, name)
+
+// usage       : TTL_74390_DIP(name, )
+#define TTL_74390_DIP(name)  \
+	NET_REGISTER_DEV(TTL_74390_DIP, name)
+
+// usage       : TTL_74393_DIP(name, )
+#define TTL_74393_DIP(name)  \
+	NET_REGISTER_DEV(TTL_74393_DIP, name)
 
 // usage       : TTL_74377_DIP(name)
 #define TTL_74377_DIP(name) \
@@ -1754,4 +1808,3 @@ NETLIST_EXTERNAL(ttl74xx_lib)
 #endif // __PLIB_PREPROCESSOR__
 
 #endif // NLD_DEVINC_H
-

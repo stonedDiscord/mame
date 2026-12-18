@@ -63,6 +63,7 @@
 #include "netlist/devices/net_lib.h"
 #include "video/fixfreq.h"
 
+#include "nl_secretbase.h"
 
 namespace {
 
@@ -92,10 +93,11 @@ public:
 	}
 
 	void segattl(machine_config &config) ATTR_COLD;
+	void sbase(machine_config &config) ATTR_COLD;
 
 private:
 	// devices
-	required_device<netlist_mame_device> m_maincpu;
+	required_device<netlist_mame_cpu_device> m_maincpu;
 	required_device<fixedfreq_device> m_video;
 };
 
@@ -129,6 +131,18 @@ void segattl_state::segattl(machine_config &config)
 	m_video->set_threshold(0.30);
 }
 
+void segattl_state::sbase(machine_config &config)
+{
+	segattl(config);
+	m_maincpu->set_source(netlist_secretbase);
+	// Sample before the coupling capacitor to retain the DC reference for sync.
+	NETLIST_ANALOG_OUTPUT(config, "maincpu:video").set_params("VIDEO_MIX", "fixfreq", FUNC(fixedfreq_device::update_composite_monochrome));
+	m_video->set_monitor_clock(14'305'000);
+	m_video->set_horz_params(720, 812, 876, 909);
+	m_video->set_vert_params(240, 247, 251, 261);
+	m_video->set_threshold(1.46);
+	m_video->set_gain(3.0);
+}
 
 /***************************************************************************
 
@@ -144,6 +158,12 @@ PR-09.49    TI 74S287
 PR-08.50    TI 74S287
 */
 
+ROM_START( bmark )
+	ROM_REGION( 0x200, "proms", 0 )
+	ROM_LOAD( "pro-1.106", 0x000, 0x100, CRC(395fbea5) SHA1(975478fed331594f21aa72e047f2da69991f7795) )
+	ROM_LOAD( "pro-3.144", 0x100, 0x100, CRC(5815894e) SHA1(aa879764c4f1775f0ac3b2e75124a483637487ed) )
+ROM_END
+
 ROM_START( fonz )
 	ROM_REGION( 0x0600, "proms", 0 )
 	ROM_LOAD( "ic86.86",  0x000, 0x200, CRC(627a7795) SHA1(88304451ffbd7231d397ada632c7bf6f8cbe7598) )
@@ -152,14 +172,53 @@ ROM_START( fonz )
 	ROM_LOAD( "pr-08.50", 0x500, 0x100, CRC(6c763af7) SHA1(fdfa310f54b88610c1f59345f5fc72b3b90641ad) )
 ROM_END
 
-ROM_START( bmark )
-	ROM_REGION( 0x200, "proms", 0 )
-	ROM_LOAD( "pro-1.106", 0x000, 0x100, CRC(395fbea5) SHA1(975478fed331594f21aa72e047f2da69991f7795) )
-	ROM_LOAD( "pro-3.144", 0x100, 0x100, CRC(5815894e) SHA1(aa879764c4f1775f0ac3b2e75124a483637487ed) )
+ROM_START( sbase )
+	ROM_REGION( 0x0800, "maincpu:u51", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-108.51", 0x0000, 0x0800, NO_DUMP )
+
+	ROM_REGION( 0x0800, "maincpu:u57", ROMREGION_ERASE00 )
+	ROM_LOAD( "ic57.57", 0x0000, 0x0800, NO_DUMP )
+
+	ROM_REGION( 0x0100, "maincpu:u60", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-18.60", 0x0000, 0x0100, NO_DUMP )
+
+	ROM_REGION( 0x0100, "maincpu:u61", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-19.61", 0x0000, 0x0100, NO_DUMP )
+
+	ROM_REGION( 0x0020, "maincpu:u82", ROMREGION_ERASE00 )
+	ROM_LOAD( "u82", 0x0000, 0x0020, NO_DUMP )
+
+	ROM_REGION( 0x0020, "maincpu:u131", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-31.131", 0x0000, 0x0020, NO_DUMP )
+
+	ROM_REGION( 0x0020, "maincpu:u159", ROMREGION_ERASE00 )
+	ROM_LOAD( "u159", 0x0000, 0x0020, NO_DUMP )
+
+	ROM_REGION( 0x0020, "maincpu:u163", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-26.163", 0x0000, 0x0020, NO_DUMP )
+
+	ROM_REGION( 0x0800, "maincpu:u187", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-107.187", 0x0000, 0x0800, NO_DUMP )
+
+	ROM_REGION( 0x0020, "maincpu:u193", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-27.193", 0x0000, 0x0020, NO_DUMP )
+
+	ROM_REGION( 0x0020, "maincpu:u194", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-30.194", 0x0000, 0x0020, NO_DUMP )
+
+	ROM_REGION( 0x0800, "maincpu:u207", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-108.207", 0x0000, 0x0800, NO_DUMP )
+
+	ROM_REGION( 0x0100, "maincpu:u214", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-16.214", 0x0000, 0x0100, NO_DUMP )
+
+	ROM_REGION( 0x0100, "maincpu:u217", ROMREGION_ERASE00 )
+	ROM_LOAD( "pr-17.217", 0x0000, 0x0100, NO_DUMP )
 ROM_END
 
 } // anonymous namespace
 
 
-GAME( 1976, fonz,  0, segattl, 0, segattl_state, empty_init, ROT0, "Sega", "Fonz",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING )
 GAME( 1975, bmark, 0, segattl, 0, segattl_state, empty_init, ROT0, "Sega", "Bullet Mark", MACHINE_NO_SOUND | MACHINE_NOT_WORKING )
+GAME( 1976, fonz,  0, segattl, 0, segattl_state, empty_init, ROT0, "Sega", "Fonz",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING )
+GAME( 1978, sbase, 0, sbase, 0, segattl_state, empty_init, ROT0, "Sega", "Secret Base", MACHINE_NO_SOUND | MACHINE_NOT_WORKING )

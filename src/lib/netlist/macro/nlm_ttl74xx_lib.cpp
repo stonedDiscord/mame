@@ -824,10 +824,10 @@ static NETLIST_START(TTL_7442_DIP)
 
 	DIPPINS(         //       +--------------+
 		A.Q0, A.VCC, //     0 |1     ++    16| VCC
-		A.Q1, A.A,   //     1 |2           15| A
-		A.Q2, A.B,   //     2 |3           14| B
-		A.Q3, A.C,   //     3 |4           13| C
-		A.Q4, A.D,   //     4 |5    7442   12| D
+		A.Q1, A.A0,  //     1 |2           15| A0
+		A.Q2, A.A1,  //     2 |3           14| A1
+		A.Q3, A.A2,  //     3 |4           13| A2
+		A.Q4, A.A3,  //     4 |5    7442   12| A3
 		A.Q5, A.Q9,  //     5 |6           11| 9
 		A.Q6, A.Q8,  //     6 |7           10| 8
 		A.GND, A.Q7  //   GND |8            9| 7
@@ -1764,6 +1764,46 @@ static NETLIST_START(TTL_74139_DIP)
 		A.O3, B.O2, //   /O3a |7           10| /O2b
 		A.GND, B.O3 //    GND |8            9| /O3b
 					//        +--------------+
+	)
+}
+
+//- Identifier: TTL_74145_DIP
+//- Title: SN74145 BCD-TO-DECIMAL DECODERS/DRIVERS
+//- Pinalias: 4,5,6,7,8,P2,P1,GND,P0,9,1,2,3,P3,NC,Vcc
+//- Package: DIP-16
+//- NamingConvention: Naming conventions follow Texas Instruments datasheet
+//- FunctionTable:
+//-   https://www.ti.com/lit/ds/symlink/sn74ls145.pdf
+//-
+//-                          4-line to 10 line decoder
+//-     +---+---+---+---+-----+-----+-----+-----+-----+-----+-----+-----+-----+-----+
+//-     | D | C | B | A |  0  |  1  |  2  |  3  |  4  |  5  |  6  |  7  |  8  |  9  |
+//-     +===+===+===+===+=====+=====+=====+=====+=====+=====+=====+=====+=====+=====+
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     | L | L | L | L |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |  H  |
+//-     +---+---+---+---+-----+-----+-----+-----+-----+-----+-----+-----+-----+-----+
+static NETLIST_START(TTL_74145_DIP)
+{
+	NET_REGISTER_DEV(TTL_74145_GATE, A)
+
+	DIPPINS(          //        +--------------+
+		A.Q0,  A.VCC, //      0 |1     ++    16| VCC
+		A.Q1,  A.A,   //      1 |2           15| A
+		A.Q2,  A.B,   //      2 |3           14| B
+		A.Q3,  A.C,   //      3 |4   74145   13| C
+		A.Q4,  A.D,   //      4 |5           12| D
+		A.Q5,  A.Q9,  //      5 |6           11| 9
+		A.Q6,  A.Q8,  //      6 |7           10| 8
+		A.GND, A.Q7   //    GND |8            9| 7
+					  //        +--------------+
 	)
 }
 
@@ -2752,6 +2792,35 @@ static NETLIST_START(TTL_74379_DIP)
 	)
 }
 
+//- Identifier: TTL_74390_DIP
+//- Title: Dual 4-Bit Binary Counter
+//- Pinalias: 1A,1,1QA,1B,1QB,1QC,1QD,GND,2QD,2QC,2QB,2B,2QA,2,2A,VCC
+//- Package: DIP
+//- NamingConvention: Naming conventions follow National Semiconductor datasheet
+//- FunctionTable:
+//-   http://pdf.datasheetcatalog.com/datasheet/nationalsemiconductor/DS006434.PDF
+//-
+static NETLIST_START(TTL_74390_DIP)
+{
+	TTL_74390(A)
+	TTL_74390(B)
+
+	NET_C(A.VCC, B.VCC)
+	NET_C(A.GND, B.GND)
+
+	DIPPINS(         //       +--------------+
+		A.A, A.VCC,  //  1CKA |1    ++     16| VCC
+		A.MR, B.A,   //  1CLR |2           15| 2A
+		A.Q0, B.MR,  //   1QA |3           14| 2CLR
+		A.B,  B.Q0,  //  1CKB |4           13| 2QA
+		A.Q1, B.B,   //   1QB |5   74390   12| 2CKB
+		A.Q2, B.Q1,  //   1QC |6           11| 2QB
+		A.Q3, B.Q2,  //   1QD |7           10| 2QC
+		A.GND, B.Q3  //   GND |8            9| 2QD
+					 //       +--------------+
+	)
+}
+
 //- Identifier: TTL_74393_DIP
 //- Title: Dual 4-Bit Binary Counter
 //- Pinalias: 1A,1CLR,1QA,1QB,1QC,1QD,GND,2QD,2QC,2QB,2QA,2CLR,2A,VCC
@@ -3284,19 +3353,19 @@ static TRUTH_TABLE(TTL_7438_NAND, 2, 1, "+A,+B")
 
 static TRUTH_TABLE(TTL_7442, 4, 10, "")
 {
-	TT_HEAD("D,C,B,A|0,1,2,3,4,5,6,7,8,9")
-	TT_LINE("0,0,0,0|0,1,1,1,1,1,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("0,0,0,1|1,0,1,1,1,1,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("0,0,1,0|1,1,0,1,1,1,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("0,0,1,1|1,1,1,0,1,1,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("0,1,0,0|1,1,1,1,0,1,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("0,1,0,1|1,1,1,1,1,0,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("0,1,1,0|1,1,1,1,1,1,0,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("0,1,1,1|1,1,1,1,1,1,1,0,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("1,0,0,0|1,1,1,1,1,1,1,1,0,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("1,0,0,1|1,1,1,1,1,1,1,1,1,0|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("1,0,1,X|1,1,1,1,1,1,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
-	TT_LINE("1,1,X,X|1,1,1,1,1,1,1,1,1,1|30,30,30,30,30,30,30,30,30,30")
+	TT_HEAD("A3,A2,A1,A0|Q0,Q1,Q2,Q3,Q4,Q5,Q6,Q7,Q8,Q9")
+	TT_LINE("0,0,0,0|0,1,1,1,1,1,1,1,1,1|30")
+	TT_LINE("0,0,0,1|1,0,1,1,1,1,1,1,1,1|30")
+	TT_LINE("0,0,1,0|1,1,0,1,1,1,1,1,1,1|30")
+	TT_LINE("0,0,1,1|1,1,1,0,1,1,1,1,1,1|30")
+	TT_LINE("0,1,0,0|1,1,1,1,0,1,1,1,1,1|30")
+	TT_LINE("0,1,0,1|1,1,1,1,1,0,1,1,1,1|30")
+	TT_LINE("0,1,1,0|1,1,1,1,1,1,0,1,1,1|30")
+	TT_LINE("0,1,1,1|1,1,1,1,1,1,1,0,1,1|30")
+	TT_LINE("1,0,0,0|1,1,1,1,1,1,1,1,0,1|30")
+	TT_LINE("1,0,0,1|1,1,1,1,1,1,1,1,1,0|30")
+	TT_LINE("1,0,1,X|1,1,1,1,1,1,1,1,1,1|30")
+	TT_LINE("1,1,X,X|1,1,1,1,1,1,1,1,1,1|30")
 }
 
 static TRUTH_TABLE(TTL_7486_XOR, 2, 1, "+A,+B,@VCC,@GND")
@@ -3320,9 +3389,27 @@ static TRUTH_TABLE(TTL_74139_GATE, 3, 4, "")
 	TT_FAMILY("74XX")
 }
 
+static TRUTH_TABLE(TTL_74145_GATE, 4, 10, "")
+{
+	TT_HEAD("D,C,B,A|Q0,Q1,Q2,Q3,Q4,Q5,Q6,Q7,Q8,Q9")
+	TT_LINE("0,0,0,0|0,1,1,1,1,1,1,1,1,1|50")
+	TT_LINE("0,0,0,1|1,0,1,1,1,1,1,1,1,1|50")
+	TT_LINE("0,0,1,0|1,1,0,1,1,1,1,1,1,1|50")
+	TT_LINE("0,0,1,1|1,1,1,0,1,1,1,1,1,1|50")
+	TT_LINE("0,1,0,0|1,1,1,1,0,1,1,1,1,1|50")
+	TT_LINE("0,1,0,1|1,1,1,1,1,0,1,1,1,1|50")
+	TT_LINE("0,1,1,0|1,1,1,1,1,1,0,1,1,1|50")
+	TT_LINE("0,1,1,1|1,1,1,1,1,1,1,0,1,1|50")
+	TT_LINE("1,0,0,0|1,1,1,1,1,1,1,1,0,1|50")
+	TT_LINE("1,0,0,1|1,1,1,1,1,1,1,1,1,0|50")
+	TT_LINE("1,0,1,X|1,1,1,1,1,1,1,1,1,1|50")
+	TT_LINE("1,1,X,X|1,1,1,1,1,1,1,1,1,1|50")
+	TT_FAMILY("74XX")
+}
+
 static TRUTH_TABLE(TTL_74147_GATE, 9, 4, "")
 {
-	TT_HEAD("1,2,3,4,5,6,7,8,9|D,C,B,A")
+	TT_HEAD("I1,I2,I3,I4,I5,I6,I7,I8,I9|D,C,B,A")
 	TT_LINE("1,1,1,1,1,1,1,1,1|1,1,1,1|10")
 	TT_LINE("X,X,X,X,X,X,X,X,0|0,1,1,0|10")
 	TT_LINE("X,X,X,X,X,X,X,0,1|0,1,1,1|10")
@@ -3338,7 +3425,7 @@ static TRUTH_TABLE(TTL_74147_GATE, 9, 4, "")
 
 static TRUTH_TABLE(TTL_74148_GATE, 9, 5, "")
 {
-	TT_HEAD("EI,0,1,2,3,4,5,6,7|A2,A1,A0,GS,EO")
+	TT_HEAD("EI,I0,I1,I2,I3,I4,I5,I6,I7|A2,A1,A0,GS,EO")
 	TT_LINE( "1,X,X,X,X,X,X,X,X|1,1,1,1,1|10")
 	TT_LINE( "0,1,1,1,1,1,1,1,1|1,1,1,1,0|10")
 	TT_LINE( "0,X,X,X,X,X,X,X,0|0,0,0,0,1|10")
@@ -3378,36 +3465,36 @@ static TRUTH_TABLE(TTL_74151_GATE, 12, 2, "")
 static TRUTH_TABLE(TTL_74155A_GATE, 4, 4, "")
 {
 	TT_HEAD("B,A,G,C|Y0,Y1,Y2,Y3")
-	TT_LINE("X,X,1,X|1,1,1,1|13,13,13,13")
-	TT_LINE("X,X,0,0|1,1,1,1|13,13,13,13")
-	TT_LINE("0,0,0,1|0,1,1,1|13,13,13,13")
-	TT_LINE("0,1,0,1|1,0,1,1|13,13,13,13")
-	TT_LINE("1,0,0,1|1,1,0,1|13,13,13,13")
-	TT_LINE("1,1,0,1|1,1,1,0|13,13,13,13")
+	TT_LINE("X,X,1,X|1,1,1,1|13")
+	TT_LINE("X,X,0,0|1,1,1,1|13")
+	TT_LINE("0,0,0,1|0,1,1,1|13")
+	TT_LINE("0,1,0,1|1,0,1,1|13")
+	TT_LINE("1,0,0,1|1,1,0,1|13")
+	TT_LINE("1,1,0,1|1,1,1,0|13")
 	TT_FAMILY("74XX")
 }
 
 static TRUTH_TABLE(TTL_74155B_GATE, 4, 4, "")
 {
 	TT_HEAD("B,A,G,C|Y0,Y1,Y2,Y3")
-	TT_LINE("X,X,1,X|1,1,1,1|13,13,13,13")
-	TT_LINE("X,X,0,1|1,1,1,1|13,13,13,13")
-	TT_LINE("0,0,0,0|0,1,1,1|13,13,13,13")
-	TT_LINE("0,1,0,0|1,0,1,1|13,13,13,13")
-	TT_LINE("1,0,0,0|1,1,0,1|13,13,13,13")
-	TT_LINE("1,1,0,0|1,1,1,0|13,13,13,13")
+	TT_LINE("X,X,1,X|1,1,1,1|13")
+	TT_LINE("X,X,0,1|1,1,1,1|13")
+	TT_LINE("0,0,0,0|0,1,1,1|13")
+	TT_LINE("0,1,0,0|1,0,1,1|13")
+	TT_LINE("1,0,0,0|1,1,0,1|13")
+	TT_LINE("1,1,0,0|1,1,1,0|13")
 	TT_FAMILY("74XX")
 }
 
 static TRUTH_TABLE(TTL_74156A_GATE, 4, 4, "")
 {
 	TT_HEAD("B,A,G,C|Y0,Y1,Y2,Y3")
-	TT_LINE("X,X,1,X|1,1,1,1|13,13,13,13")
-	TT_LINE("X,X,0,0|1,1,1,1|13,13,13,13")
-	TT_LINE("0,0,0,1|0,1,1,1|13,13,13,13")
-	TT_LINE("0,1,0,1|1,0,1,1|13,13,13,13")
-	TT_LINE("1,0,0,1|1,1,0,1|13,13,13,13")
-	TT_LINE("1,1,0,1|1,1,1,0|13,13,13,13")
+	TT_LINE("X,X,1,X|1,1,1,1|13")
+	TT_LINE("X,X,0,0|1,1,1,1|13")
+	TT_LINE("0,0,0,1|0,1,1,1|13")
+	TT_LINE("0,1,0,1|1,0,1,1|13")
+	TT_LINE("1,0,0,1|1,1,0,1|13")
+	TT_LINE("1,1,0,1|1,1,1,0|13")
 	//  Open Collector
 	TT_FAMILY("74XXOC")
 }
@@ -3415,12 +3502,12 @@ static TRUTH_TABLE(TTL_74156A_GATE, 4, 4, "")
 static TRUTH_TABLE(TTL_74156B_GATE, 4, 4, "")
 {
 	TT_HEAD("B,A,G,C|Y0,Y1,Y2,Y3")
-	TT_LINE("X,X,1,X|1,1,1,1|13,13,13,13")
-	TT_LINE("X,X,0,1|1,1,1,1|13,13,13,13")
-	TT_LINE("0,0,0,0|0,1,1,1|13,13,13,13")
-	TT_LINE("0,1,0,0|1,0,1,1|13,13,13,13")
-	TT_LINE("1,0,0,0|1,1,0,1|13,13,13,13")
-	TT_LINE("1,1,0,0|1,1,1,0|13,13,13,13")
+	TT_LINE("X,X,1,X|1,1,1,1|13")
+	TT_LINE("X,X,0,1|1,1,1,1|13")
+	TT_LINE("0,0,0,0|0,1,1,1|13")
+	TT_LINE("0,1,0,0|1,0,1,1|13")
+	TT_LINE("1,0,0,0|1,1,0,1|13")
+	TT_LINE("1,1,0,0|1,1,1,0|13")
 	//  Open Collector
 	TT_FAMILY("74XXOC")
 }
@@ -3551,6 +3638,7 @@ NETLIST_START(ttl74xx_lib)
 	TRUTHTABLE_ENTRY(TTL_7442)
 	TRUTHTABLE_ENTRY(TTL_7486_XOR)
 	TRUTHTABLE_ENTRY(TTL_74139_GATE)
+	TRUTHTABLE_ENTRY(TTL_74145_GATE)
 	TRUTHTABLE_ENTRY(TTL_74147_GATE)
 	TRUTHTABLE_ENTRY(TTL_74148_GATE)
 	TRUTHTABLE_ENTRY(TTL_74151_GATE)
@@ -3612,6 +3700,7 @@ NETLIST_START(ttl74xx_lib)
 	LOCAL_LIB_ENTRY(TTL_74125_DIP)
 	LOCAL_LIB_ENTRY(TTL_74126_DIP)
 	LOCAL_LIB_ENTRY(TTL_74139_DIP)
+	LOCAL_LIB_ENTRY(TTL_74145_DIP)
 	LOCAL_LIB_ENTRY(TTL_74147_DIP)
 	LOCAL_LIB_ENTRY(TTL_74148_DIP)
 	LOCAL_LIB_ENTRY(TTL_74151_DIP)
@@ -3638,6 +3727,7 @@ NETLIST_START(ttl74xx_lib)
 	LOCAL_LIB_ENTRY(TTL_74377_DIP)
 	LOCAL_LIB_ENTRY(TTL_74378_DIP)
 	LOCAL_LIB_ENTRY(TTL_74379_DIP)
+	LOCAL_LIB_ENTRY(TTL_74390_DIP)
 	LOCAL_LIB_ENTRY(TTL_74393_DIP)
 	LOCAL_LIB_ENTRY(SN74LS629_DIP)
 	LOCAL_LIB_ENTRY(TTL_9310_DIP)
