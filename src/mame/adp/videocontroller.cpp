@@ -69,6 +69,7 @@ void adp_videocontroller_device::device_add_mconfig(machine_config &config)
 
 	palette_device &palette(PALETTE(config, m_palette, FUNC(adp_videocontroller_device::palette_init), 0x100));
 	HD63484(config, m_acrtc).set_addrmap(0, &adp_videocontroller_device::hd63484_map);
+	m_acrtc->set_screen("screen");
 	if (m_encoder)
 	{
 		ramdac_device &ramdac(RAMDAC(config, "ramdac", palette));
