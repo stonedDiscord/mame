@@ -85,6 +85,8 @@ public:
 		m_maincpu(*this, "maincpu"),
 		m_duart(*this, "duart"),
 		m_muenzeinheit(*this, "muenzeinheit"),
+		m_servicet(*this, "servicet"),
+		m_serienplan(*this, "serienplan%u", 0U),
 		m_nvram(*this, "nvram"),
 		m_rtc(*this, "rtc"),
 		m_zlk(*this, "zlk"),
@@ -106,6 +108,8 @@ private:
 	required_device<cpu_device> m_maincpu;
 	required_device<mc68681_device> m_duart;
 	required_device<adp_bus_device> m_muenzeinheit;
+	required_device<adp_bus_device> m_servicet;
+	required_device_array<adp_bus_device, 2> m_serienplan;
 	required_device<nvram_device> m_nvram;
 	required_device<rtc4543_device> m_rtc;
 	required_device<zulassungskarte2_device> m_zlk;
@@ -124,9 +128,7 @@ private:
 	uint16_t m_out_ma2 = 0;
 	uint16_t m_out_me = 0;
 	uint16_t m_out_data3 = 0;
-	uint8_t m_out_anz1 = 0;
 	uint16_t m_out_mux1 = 0;
-	uint8_t m_out_anz2 = 0;
 	uint16_t m_out_mux2 = 0;
 	uint8_t m_out_aw2 = 0;
 
@@ -138,18 +140,16 @@ private:
 
 	uint8_t m_in_li1 = 0;
 	uint8_t m_in_ma = 0;
-	uint8_t m_in_st = 0;
 	uint8_t m_in_t1 = 0;
 	uint8_t m_in_t2 = 0;
 	uint8_t m_in_emp2 = 0;
 	uint8_t m_in_li2 = 0;
 
 	uint8_t mux_r();
-	void anz_strobe();
+	void anz_strobe(uint8_t data);
 	void update_digits();
 	void mux_w(uint8_t data);
 	void mux2_w(uint8_t data);
-	void st_w(uint16_t data);
 	void duart_output_w(uint8_t data);
 	void sound_output_w(uint8_t data);
 
@@ -172,7 +172,7 @@ private:
 };
 
 
-void datenbank_state::anz_strobe()
+void datenbank_state::anz_strobe(uint8_t data)
 {
 	// Each latch transfers one segment line across eight positions. MUX1
 	// carries the scan select in the first byte of each two-byte scan step.
@@ -189,7 +189,7 @@ void datenbank_state::anz_strobe()
 	for (int digit = 0; digit < 8; ++digit)
 	{
 		uint8_t &segments = m_segments[field][digit];
-		segments = (segments & ~segment) | (BIT(m_out_anz1, 7 - digit) ? segment : 0);
+		segments = (segments & ~segment) | (BIT(data, 7 - digit) ? segment : 0);
 	}
 
 	m_anz_bank ^= 1;
@@ -221,11 +221,6 @@ void datenbank_state::lamp_w(bool second, uint16_t data)
 		m_lamps[row][column] = BIT(data, column);
 }
 
-void datenbank_state::st_w(uint16_t data)
-{
-	LOG("ST %04x\n",data);
-}
-
 void datenbank_state::mux2_w(uint8_t data)
 {
 	bool enme1  = BIT(data, board::U5_EN1ME);
@@ -252,18 +247,14 @@ void datenbank_state::mux2_w(uint8_t data)
 
 	m_muenzeinheit->aw_w(aw1);
 	m_muenzeinheit->enable_w(enme1);
+	m_servicet->enable_w(enanz1);
 	m_out_aw2 = (m_out_aw2 << 1) | aw2;
 
 	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
 		m_anz_bank = 0;
 
-	if (enanz1)
-	{
-		if (!BIT(m_strobe, board::U5_ENANZ1))
-			anz_strobe();
-		st_w(m_out_ma1);
-		m_in_st = 0x00;
-	}
+	m_serienplan[0]->enable_w(enanz1);
+	m_serienplan[1]->enable_w(BIT(data, board::U5_ENANZ2));
 
 	if (enmux1)
 	{
@@ -288,7 +279,7 @@ uint8_t datenbank_state::mux_r()
 	if (BIT(m_in_li1, 0))   data |= (1 << board::U10_OUTLI1);
 	if (m_muenzeinheit->outemp_r()) data |= (1 << board::U10_OUTEMP1);
 	if (BIT(m_in_ma, 0))    data |= (1 << board::port_u10::U10_OUTMA);
-	if (BIT(m_in_st, 0))    data |= (1 << board::port_u10::U10_OUTST);
+	if (m_servicet->data_r()) data |= (1 << board::port_u10::U10_OUTST);
 	if (BIT(m_in_t1, 0))    data |= (1 << board::U10_OUTT1);
 	if (BIT(m_in_t2, 0))    data |= (1 << board::port_u10::U10_OUTT2);
 	if (BIT(m_in_emp2, 0))  data |= (1 << board::port_u10::U10_EMP2);
@@ -296,7 +287,6 @@ uint8_t datenbank_state::mux_r()
 
 	m_in_li1 = m_in_li1 >> 1;
 	m_in_ma = m_in_ma >> 1;
-	m_in_st = m_in_st >> 1;
 	m_in_t1 = m_in_t1 >> 1;
 	m_in_t2 = m_in_t2 >> 1;
 	m_in_emp2 = m_in_emp2 >> 1;
@@ -313,13 +303,19 @@ void datenbank_state::mux_w(uint8_t data)
 	m_out_ma1   = (m_out_ma1   << 1) | BIT(data, board::U1_1MA); //double
 	m_out_ma2   = (m_out_ma2   << 1) | BIT(data, board::U1_2MA);
 	m_muenzeinheit->data_w(BIT(data, board::U1_ME));
-	m_muenzeinheit->clock_w(1);
-	m_muenzeinheit->clock_w(0);
+	m_servicet->data_w(BIT(data, board::U1_1MA));
+	m_serienplan[0]->data_w(BIT(data, board::U1_ANZ1));
+	m_serienplan[1]->data_w(BIT(data, board::U1_ANZ2));
+	for (int state : { 1, 0 })
+	{
+		m_muenzeinheit->clock_w(state);
+		m_servicet->clock_w(state);
+		m_serienplan[0]->clock_w(state);
+		m_serienplan[1]->clock_w(state);
+	}
 	m_out_me    = (m_out_me    << 1) | BIT(data, board::U1_ME);
 	m_out_data3 = (m_out_data3 << 1) | BIT(data, board::U1_D3OUT);
-	m_out_anz1  = (m_out_anz1  << 1) | BIT(data, board::U1_ANZ1);
 	m_out_mux1  = (m_out_mux1  << 1) | BIT(data, board::U1_MUX1);
-	m_out_anz2  = (m_out_anz2  << 1) | BIT(data, board::U1_ANZ2); //double
 	m_out_mux2  = (m_out_mux2  << 1) | BIT(data, board::U1_MUX2);
 }
 
@@ -470,9 +466,7 @@ void datenbank_state::machine_start()
 	save_item(NAME(m_out_ma2));
 	save_item(NAME(m_out_me));
 	save_item(NAME(m_out_data3));
-	save_item(NAME(m_out_anz1));
 	save_item(NAME(m_out_mux1));
-	save_item(NAME(m_out_anz2));
 	save_item(NAME(m_out_mux2));
 	save_item(NAME(m_out_aw2));
 	save_item(NAME(m_strobe));
@@ -527,7 +521,6 @@ void datenbank_state::machine_reset()
 	// The boot ROM checks this marker in the CPU board's local work RAM.
 	m_maincpu->space(AS_PROGRAM).write_dword(0xfffd00, 0x494e4954);
 
-	m_out_anz1 = 0;
 	m_out_mux1 = 0;
 	m_strobe = 0;
 	m_anz_bank = 0;
@@ -558,6 +551,9 @@ void datenbank_state::db512(machine_config &config)
 	RTC4543(config, m_rtc, 32.768_kHz_XTAL);
 
 	MC68681(config, m_duart, 3686400);
+	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
+	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(datenbank_state::anz_strobe));
+	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr);
 	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr);
 	m_muenzeinheit->multidrop_callback().set([this](u16 data) { board::coin_rx(*m_duart, data); });
 	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_2); // ?
