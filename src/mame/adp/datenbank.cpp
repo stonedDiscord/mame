@@ -431,7 +431,7 @@ void datenbank_state::funland_mem(address_map &map)
 	map.global_mask(0x00ffffff);
 	map(0x000000, 0x0fffff).ram().share("nvram");
 	// controlled by U17 74HC138
-	map(0x800080, 0x80009f).rw(":steuereinheit", FUNC(adp_steuereinheit_device::read), FUNC(adp_steuereinheit_device::write));
+	map(0x800080, 0x80009f).rw("videocontroller0", FUNC(adp_videocontroller_device::read), FUNC(adp_videocontroller_device::write));
 	map(0x8000c1, 0x8000c1).w(FUNC(datenbank_state::mux2_w)); // Y3 SP/ME II out
 	map(0x800100, 0x800100).lr8(NAME([this]() { return uint8_t(m_sound_line); })); // sound board serial data
 	map(0x800101, 0x800101).rw(FUNC(datenbank_state::mux_r), FUNC(datenbank_state::mux_w)); // Y4 SP/ME I out / Inputs
@@ -585,13 +585,12 @@ void datenbank_state::db512(machine_config &config)
 void datenbank_state::funland(machine_config &config)
 {
 	db512(config);
-	ADP_STEUEREINHEIT(config, "steuereinheit", 0);
 	m_duart->inport_cb().set([this]() { return (ioport("DOOR")->read() ^ 0x10) | (m_zlk_data ? 0x08 : 0x00); });
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);
 	m_duart->outport_cb().append(FUNC(datenbank_state::sound_output_w));
 
-	ADP_VIDEOCONTROLLER_ENCODER(config, "videocontroller0").set_gfx_region(":gfx1").set_high_resolution(true);
+	ADP_VIDEOCONTROLLER_ENCODER(config, "videocontroller0").set_gfx_region(":gfx1").set_high_resolution(true).set_auto_configure_screen(false);
 
 }
 
