@@ -157,6 +157,7 @@ protected:
 		m_rxd = true;
 		m_cocked = false;
 		m_light = false;
+		m_counter = 0;
 		m_line = 0;
 		m_scan_timer->adjust(attotime::zero, 0, attotime::from_usec(64));
 	}
@@ -217,7 +218,7 @@ INPUT_CHANGED_MEMBER(kkorn_state::fire_rifle)
 u8 kkorn_state::rifle_p1_r()
 {
 	// Cocking lever on P1.7, vertical blanking on P1.1.
-	return 0x7d | (BIT(m_buttons->read(), 1) ? 0 : 0x80) | (m_line >= 328 ? 2 : 0);
+	return 0x7d | (BIT(m_buttons->read(), 1) ? 0 : 0x80) | (m_line >= 330 ? 2 : 0);
 }
 
 void kkorn_state::rifle_p1_w(u8 data)
@@ -240,7 +241,10 @@ TIMER_CALLBACK_MEMBER(kkorn_state::scan_tick)
 	m_rifle->set_input_line(MCS51_T0_LINE, ASSERT_LINE);
 	m_rifle->set_input_line(MCS51_T0_LINE, CLEAR_LINE);
 
-	int const y = 31 + m_guny->read();
+	// F4 converts the counters to X = 2H/3 - 68, Y = 318 - V with
+	// the origin at bottom left.  F2 averages the first ten of the
+	// fifteen samples, giving a vertical count three below the centre.
+	int const y = 31 + 3 + m_guny->read();
 	if (std::abs(int(m_line) - y) <= 7)
 	{
 		m_counter = ((m_gunx->read() + 68) * 3 + 1) / 2;
@@ -732,12 +736,12 @@ ROM_START( fstation )
 ROM_END
 
 ROM_START( kkornf4 )
-	ROM_REGION( 0x8000, "rifle", 0 )
-	ROM_LOAD( "gewehr_controller_f2.bin", 0x0000, 0x8000, CRC(57c20029) SHA1(f859701623a173cde9d3eefe22e2b149fbb9dc27) )
-
 	ROM_REGION16_BE( 0x100000, "maincpu", 0 )
 	ROM_LOAD16_BYTE( "kimme_und_korn_f4_i.u2", 0x00000, 0x20000, CRC(eb9aca01) SHA1(d38dbe7387824a18c7ba8b70691b7313bd604e28) )
 	ROM_LOAD16_BYTE( "kimme_und_korn_f4_ii.u6", 0x00001, 0x20000, CRC(84940a33) SHA1(efe167d07199d3200915fd355e30946a09c2ed23) )
+
+	ROM_REGION( 0x8000, "rifle", 0 )
+	ROM_LOAD( "gewehr_controller_f2.bin", 0x0000, 0x8000, CRC(57c20029) SHA1(f859701623a173cde9d3eefe22e2b149fbb9dc27) )
 
 	ROM_REGION16_BE( 0x100000, "gfx1", 0 )
 	ROM_LOAD16_BYTE( "kimme_und_korn_video_i.u2", 0x00000, 0x80000, NO_DUMP )
