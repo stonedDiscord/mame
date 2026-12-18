@@ -78,10 +78,10 @@ Quick Jack administration/service mode:
 */
 
 #include "emu.h"
+#include "diserial.h"
 #include "adp_steuereinheit.h"
 #include "adp_sus.h"
 #include "videocontroller.h"
-#include "machine/microtch.h"
 #include "screen.h"
 #include "video/bt48x.h"
 #include "video/hd63484.h"
@@ -92,12 +92,122 @@ Quick Jack administration/service mode:
 
 namespace {
 
+// Kimme und Korn F2 rifle controller.  Simulate the serial protocol until
+// the 8051's optical sensor and counter hardware is understood.
+class kkorn_rifle_device : public device_t, public device_buffered_serial_interface<8>
+{
+public:
+	kkorn_rifle_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
+	auto txd_handler() { return m_txd.bind(); }
+	void write_rxd(int state) { rx_w(state); }
+
+protected:
+	virtual void device_start() override
+	{
+		save_item(NAME(m_phase));
+		save_item(NAME(m_x));
+		save_item(NAME(m_trigger));
+		save_item(NAME(m_cocked));
+	}
+
+	virtual void device_reset() override
+	{
+		set_data_frame(1, 8, PARITY_NONE, STOP_BITS_1);
+		set_rate(clock());
+		clear_fifo();
+		transmit_register_reset();
+		receive_register_reset();
+		m_txd(1);
+		m_phase = 0;
+		m_trigger = false;
+		m_cocked = false;
+	}
+
+	virtual void tra_callback() override { m_txd(transmit_register_get_data_bit()); }
+	virtual void received_byte(u8 data) override;
+
+private:
+	devcb_write_line m_txd;
+	required_ioport m_buttons;
+	required_ioport m_gunx;
+	required_ioport m_guny;
+	u16 m_x = 0;
+	u8 m_phase = 0;
+	bool m_trigger = false;
+	bool m_cocked = false;
+};
+
+} // anonymous namespace
+
+DEFINE_DEVICE_TYPE(KKORN_RIFLE, kkorn_rifle_device, "kkornrifle", "Kimme und Korn rifle controller")
+
+namespace {
+
+kkorn_rifle_device::kkorn_rifle_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
+	device_t(mconfig, KKORN_RIFLE, tag, owner, clock),
+	device_buffered_serial_interface(mconfig, *this),
+	m_txd(*this),
+	m_buttons(*this, "^RIFLE"),
+	m_gunx(*this, "^GUNX"),
+	m_guny(*this, "^GUNY")
+{
+}
+
+void kkorn_rifle_device::received_byte(u8 data)
+{
+	if ((data & 0xf0) != 0x10)
+		return;
+
+	// F2 sends one part of a shot per poll (see controller ROM at 0307).
+	// The F4 program converts the latched counters at 4c1e.
+	u8 const buttons = m_buttons->read();
+	bool const trigger = BIT(buttons, 0);
+	if (BIT(buttons, 1))
+		m_cocked = true;
+
+	if (m_phase == 1)
+	{
+		transmit_byte(0x10);
+		transmit_byte(m_x >> 8);
+		transmit_byte(m_x);
+		m_phase = 2;
+	}
+	else if (m_phase == 2)
+	{
+		transmit_byte(0x16);
+		transmit_byte(0x40); // approximate sensor strength
+		m_phase = 0;
+	}
+	else if (m_cocked && trigger && !m_trigger)
+	{
+		// F4 computes X = counter * 2/3 - 68 and Y = 318 - scanline.
+		// The HD63484 drawing origin is at the bottom of the screen.
+		u16 const y = 31 + m_guny->read();
+		m_x = ((m_gunx->read() + 68) * 3 + 1) / 2;
+		transmit_byte(0x11);
+		transmit_byte(y >> 8);
+		transmit_byte(y);
+		m_cocked = false;
+		m_phase = 1;
+	}
+	else if (data == 0x10)
+	{
+		if (!m_cocked)
+			transmit_byte(0x13);
+		else
+		{
+			transmit_byte(0x12);
+			transmit_byte(0x40);
+		}
+	}
+	m_trigger = trigger;
+}
+
 class adp_state : public driver_device
 {
 public:
 	adp_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
-		m_microtouch(*this, "microtouch"),
 		m_sus(*this, "sus"),
 		m_steuereinheit(*this, "steuereinheit"),
 		m_video(*this, "videocontroller0"),
@@ -112,17 +222,68 @@ public:
 	void skattva(machine_config &config);
 
 protected:
-private:
 	void adp_common(machine_config &config);
-	optional_device<microtouch_device> m_microtouch;
 	required_device<adp_sus_device> m_sus;
 	required_device<adp_steuereinheit_device> m_steuereinheit;
 	required_device<adp_videocontroller_device> m_video;
 	required_ioport m_in0;
+
+private:
 	uint8_t m_mux_data = 0;
 	uint16_t input_r();
 	void input_w(uint16_t data);
 };
+
+class kkorn_state : public adp_state
+{
+public:
+	using adp_state::adp_state;
+	void kkornf4(machine_config &config);
+
+protected:
+	virtual void machine_start() override
+	{
+		save_item(NAME(m_shift));
+		save_item(NAME(m_row));
+		save_item(NAME(m_column));
+	}
+
+private:
+	void mux_w(u16 data);
+	void strobe_w(u8 data);
+	u16 mux_r();
+
+	u16 m_shift = 0;
+	u8 m_row = 0;
+	u8 m_column = 0;
+};
+
+void kkorn_state::mux_w(u16 data)
+{
+	m_shift = (m_shift << 1) | BIT(data, adp_steuereinheit_device::U1_MUX1);
+	m_column = (m_column + 1) & 15;
+}
+
+void kkorn_state::strobe_w(u8 data)
+{
+	// F4 shifts the inverted row address into bits 14-12, then reads
+	// sixteen columns of switches on U10 OUTT (program at 1064).
+	if (!BIT(data, adp_steuereinheit_device::U5_ENMUX1))
+		m_column = 0;
+	else if (!BIT(data, adp_steuereinheit_device::U5_EN1ME))
+		m_row = BIT(~m_shift, 12, 3);
+}
+
+u16 kkorn_state::mux_r()
+{
+	u32 const inputs = m_in0->read();
+	u16 data = 0xffff;
+	if (m_row < 2 && m_column < 4 && !BIT(inputs, m_row * 16 + m_column))
+		data &= ~(1 << adp_steuereinheit_device::U10_OUTT);
+	if (m_column == 15 && !BIT(inputs, 15))
+		data &= ~(1 << adp_steuereinheit_device::U10_OUTMA);
+	return data;
+}
 
 uint16_t adp_state::input_r()
 {
@@ -217,6 +378,31 @@ static INPUT_PORTS_START( skattv )
 	PORT_BIT( 0x8000, IP_ACTIVE_LOW, IPT_COIN1 )
 
 	PORT_INCLUDE(adp_service_door)
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( kkornf4 )
+	PORT_INCLUDE(skattv)
+
+	PORT_MODIFY("IN0")
+	PORT_BIT( 0x00001, IP_ACTIVE_LOW, IPT_BUTTON3 )
+	PORT_BIT( 0x00002, IP_ACTIVE_LOW, IPT_BUTTON4 )
+	PORT_BIT( 0x00004, IP_ACTIVE_LOW, IPT_BUTTON5 )
+	PORT_BIT( 0x00008, IP_ACTIVE_LOW, IPT_BUTTON6 )
+	PORT_BIT( 0x07ff0, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x08000, IP_ACTIVE_LOW, IPT_COIN1 )
+	PORT_BIT( 0x10000, IP_ACTIVE_LOW, IPT_START1 )
+	PORT_BIT( 0x20000, IP_ACTIVE_LOW, IPT_SELECT )
+	PORT_BIT( 0xc0000, IP_ACTIVE_LOW, IPT_UNUSED )
+
+	PORT_START("RIFLE")
+	PORT_BIT( 0x0001, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_NAME("Trigger")
+	PORT_BIT( 0x0002, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_NAME("Cock Rifle")
+
+	PORT_START("GUNX")
+	PORT_BIT( 0x1ff, 192, IPT_LIGHTGUN_X ) PORT_MINMAX(0, 383) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_CROSSHAIR(X, 1.0, 0.0, 0.0)
+
+	PORT_START("GUNY")
+	PORT_BIT( 0x1ff, 144, IPT_LIGHTGUN_Y ) PORT_MINMAX(0, 287) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_CROSSHAIR(Y, 1.0, 0.0, 0.0)
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( skattva )
@@ -315,8 +501,7 @@ void adp_state::quickjac(machine_config &config)
 	adp_common(config);
 	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
 	m_steuereinheit->input_callback().set_ioport("IN0");
-	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
-	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
+	m_steuereinheit->set_microtouch();
 }
 
 void adp_state::adp_common(machine_config &config)
@@ -336,8 +521,24 @@ void adp_state::skattv(machine_config &config)
 	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
 	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
 	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
-	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
-	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
+	m_steuereinheit->set_microtouch();
+}
+
+void kkorn_state::kkornf4(machine_config &config)
+{
+	ADP_SUS_TK(config, m_sus, 0);
+	adp_common(config);
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
+	m_steuereinheit->input_callback().set(FUNC(kkorn_state::mux_r));
+	m_steuereinheit->output_callback().set(FUNC(kkorn_state::mux_w));
+	m_steuereinheit->shift_callback().set(FUNC(kkorn_state::strobe_w));
+
+	// DUART B uses an external 16x clock (rate assumed).
+	constexpr int baud = 57600;
+	m_steuereinheit->subdevice<mc68681_device>("duart")->set_clocks(0, 0, baud * 16, 0);
+	kkorn_rifle_device &rifle(KKORN_RIFLE(config, "rifle", baud));
+	m_steuereinheit->serial_b_tx_callback().set(rifle, FUNC(kkorn_rifle_device::write_rxd));
+	rifle.txd_handler().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_b_rx_w));
 }
 
 void adp_state::skattva(machine_config &config)
@@ -346,8 +547,7 @@ void adp_state::skattva(machine_config &config)
 	adp_common(config);
 	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
 	m_steuereinheit->input_callback().set_ioport("IN0");
-	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
-	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
+	m_steuereinheit->set_microtouch();
 }
 
 void adp_state::fashiong(machine_config &config)
@@ -357,8 +557,7 @@ void adp_state::fashiong(machine_config &config)
 	ADP_VIDEOCONTROLLER(config, m_video, 0);
 	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
 	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
-	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
-	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
+	m_steuereinheit->set_microtouch();
 }
 
 void adp_state::funland(machine_config &config)
@@ -367,8 +566,7 @@ void adp_state::funland(machine_config &config)
 	adp_common(config);
 	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0).set_auto_configure_screen(false);
 	m_steuereinheit->input_callback().set_ioport("IN0");
-	m_steuereinheit->serial_a_tx_callback().set(m_microtouch, FUNC(microtouch_device::rx));
-	MICROTOUCH(config, m_microtouch, 9600).stx().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_a_rx_w));
+	m_steuereinheit->set_microtouch();
 }
 
 void adp_state::fstation(machine_config &config)
@@ -564,7 +762,7 @@ ROM_END
 
 
 GAME( 1993, quickjac,  0,        quickjac, quickjac, adp_state, empty_init, ROT0, "ADP",     "Quick Jack",                        0 )
-GAME( 1993, kkornf4,   0,        skattv,   skattv,   adp_state, empty_init, ROT0, "ADP",     "Kimme und Korn (F4)",               MACHINE_NOT_WORKING ) // lightgun missing
+GAME( 1993, kkornf4,   0,        kkornf4,  kkornf4,   kkorn_state, empty_init, ROT0, "ADP",     "Kimme und Korn (F4)",               MACHINE_NOT_WORKING )
 GAME( 1994, skattv,    0,        skattv,   skattv,   adp_state, empty_init, ROT0, "ADP",     "Skat TV",                           0 )
 GAME( 1994, trumpfas,  skattv,   skattv,   skattv,   adp_state, empty_init, ROT0, "ADP",     "Trumpf As",                         MACHINE_NOT_WORKING ) // throws FOUL error on startup
 GAME( 1995, skattva,   skattv,   skattva,  skattva,  adp_state, empty_init, ROT0, "ADP",     "Skat TV (version TS3)",             0 )
