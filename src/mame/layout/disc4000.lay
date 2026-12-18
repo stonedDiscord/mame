@@ -77,16 +77,16 @@ license:CC0-1.0
 
 <!-- left panel -->
 		<!-- Sonderspiele / Serien counter (Anzout3, fields 0/1/3) -->
-		<element name="digit30" ref="digit"><bounds x="136" y="48" width="13" height="17"/></element>
-		<element name="digit33" ref="digit"><bounds x="152" y="48" width="13" height="17"/></element>
-		<element name="digit31" ref="digit"><bounds x="168" y="48" width="13" height="17"/></element>
+		<element name="anzdigit4_0" ref="digit"><bounds x="136" y="48" width="13" height="17"/></element>
+		<element name="anzdigit4_3" ref="digit"><bounds x="152" y="48" width="13" height="17"/></element>
+		<element name="anzdigit4_1" ref="digit"><bounds x="168" y="48" width="13" height="17"/></element>
 		
-		<element name="digit52" ref="digit"><bounds x="272" y="48" width="13" height="17"/></element>
-		<element name="digit50" ref="digit"><bounds x="288" y="48" width="13" height="17"/></element>
-		<element name="digit53" ref="digit"><bounds x="304" y="48" width="13" height="17"/></element>
+		<element name="anzdigit2_2" ref="digit"><bounds x="272" y="48" width="13" height="17"/></element>
+		<element name="anzdigit2_0" ref="digit"><bounds x="288" y="48" width="13" height="17"/></element>
+		<element name="anzdigit2_3" ref="digit"><bounds x="304" y="48" width="13" height="17"/></element>
 		
-		<element name="digit51" ref="digit"><bounds x="328" y="48" width="9" height="12"/></element>
-		<element name="digit32" ref="digit"><bounds x="336" y="48" width="9" height="12"/></element>
+		<element name="anzdigit2_1" ref="digit"><bounds x="328" y="48" width="9" height="12"/></element>
+		<element name="anzdigit4_2" ref="digit"><bounds x="336" y="48" width="9" height="12"/></element>
 
 		<!-- 0.10DM,1DM,2DM,5DM -->
 		<element name="anzled0" ref="green_led">
@@ -115,7 +115,7 @@ license:CC0-1.0
 			<bounds x="400" y="65" width="5" height="15" />
 		</element>-->
 
-<!-- lampZEILESPALTE -->
+<!-- lampZEILE_SPALTE -->
 
 <!-- left panel -->
 		<!-- Leiter II LZ3+LZ4+LZ6-->
