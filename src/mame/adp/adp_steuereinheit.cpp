@@ -1,0 +1,197 @@
+// license:BSD-3-Clause
+// copyright-holders:Tomasz Slanina,David Haywood,stonedDiscord
+/*
+Sound  and I/O board:
+---------------------
+"Steuereinheit 68000"
+ _________________________________________________________________________________
+ |                        TS271CN    74HC02                        ****  ****    |
+ |*         74HC573      ________________                          P1    P2     *|
+ |*                      | YM2149F      |                                       *|
+ |*         74HC574  ||| |______________|   74HC393  74HC4015 ||| MX7224KN      *|
+ |P3                 |||                                      |||              P6|
+ |*         74HC245  ||| ________________   3.6864M  74HC125  ||| TL7705ACP     *|
+ |*   L4974A         ||| |SCN68681C1N40 |                     |||               *|
+ |*                  ||| |______________|   74HC32   74AC138  |||               *|
+ |P7                 |||                                      |||              P8|
+ |*                        TC428CPA                                             *|
+ |*                                                                             *|
+ |*    P11  P12    P13    P14       P15   P16   P17      P18   P19   P20  P21   *|
+ |P9   **** *****  *****  ****  OO  ****  ****  *******  ****  ****  ***  *** P10|
+ |_______________________________________________________________________________|
+
+Parts:
+
+ YM2149F         - Yamaha PSG
+ SCN68681C1N40   - Dual Asynchronous Receiver/transmitter (DUART);
+ TS271CN         - Programmable Low Power CMOS Single Op-amp
+ MX7224KN        - Maxim CMOS 8-bit DAC with Output Amplifier
+ TL7705ACP       - Supply Voltage Supervisor
+ TC428CPA        - Dual CMOS High-speed Driver
+ L4974A          - ST 3.5A Switching Regulator
+ OO              - LEDs (red); "Fehlerdiagnose siehe Fehlertable"
+
+Connectors:
+
+ Two connectors to link with Video Board
+ P1  - Türöffnungen [1-6]
+ P2  - PSG In/Out [1-6]
+ P3  - Lautsprecher [1-6]
+ P6  - Service - Test Gerät [1-6]
+ P7  - Maschine [1-8]
+ P8  - Münzeinheit [1-8]
+ P9  - Akzeptor [1-4]
+ P10 - Fadenfoul [1-4]
+ P11 - Netzteil [1-5]
+ P12 - Serienplan [1-8]
+ P13 - Serienplan 2 [1-8]
+ P14 - Münzeinheit 2 [1-8]
+ P15 - I2C-Bus [1-4]
+ P16 - Kodierg. [1-4]
+ P17 - TTL-Ein-/Ausgänge (PSG-Port) [1-10]
+ P18 - RS485 Aus [1-2]
+ P19 - RS485 Ein [1-2]
+ P20 - Serielle-S. [1-5]
+ P21 - Türschalter [1-4]
+*/
+
+#include "emu.h"
+#include "adp_steuereinheit.h"
+#include "bus/adp/bus.h"
+
+#include "speaker.h"
+
+DEFINE_DEVICE_TYPE(ADP_STEUEREINHEIT, adp_steuereinheit_device, "adp_steuereinheit", "ADP Steuereinheit")
+
+INPUT_PORTS_START(adp_service_door)
+	PORT_START("DOOR")
+	PORT_CONFNAME(0x10, 0x00, "Service Door") // MC68681 IP4
+	PORT_CONFSETTING(0x00, "Closed")
+	PORT_CONFSETTING(0x10, "Open")
+INPUT_PORTS_END
+
+adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
+	device_t(mconfig, ADP_STEUEREINHEIT, tag, owner, clock),
+	m_duart(*this, "duart"),
+	m_psg(*this, "aysnd"),
+	m_dac(*this, "dac"),
+	m_serienplan(*this, "serienplan%u", 0U),
+	m_servicet(*this, "servicet"),
+	m_input_cb(*this, 0xffff),
+	m_output_cb(*this),
+	m_shift_cb(*this),
+	m_duart_output_cb(*this),
+	m_duart_input_cb(*this, 0xff),
+	m_psg_port_a_cb(*this, 0xff),
+	m_serienplan_cb{{*this}, {*this}},
+	m_serial_a_tx_cb(*this),
+	m_serial_b_tx_cb(*this),
+	m_irq_cb(*this)
+{
+}
+
+void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
+{
+	MC68681(config, m_duart, 3'686'400);
+	m_duart->irq_cb().set(FUNC(adp_steuereinheit_device::irq_w));
+	m_duart->outport_cb().set(FUNC(adp_steuereinheit_device::duart_output_w));
+	m_duart->inport_cb().set(FUNC(adp_steuereinheit_device::duart_input_r));
+	m_duart->a_tx_cb().set(FUNC(adp_steuereinheit_device::serial_a_tx_w));
+	m_duart->b_tx_cb().set(FUNC(adp_steuereinheit_device::serial_b_tx_w));
+
+	SPEAKER(config, "mono").front_center();
+	AD7224(config, m_dac, 0).add_route(ALL_OUTPUTS, "mono", 0.85);
+	ay8910_device &psg(YM2149(config, m_psg, 3'686'400 / 2));
+	psg.add_route(ALL_OUTPUTS, "mono", 0.90);
+	psg.port_a_read_callback().set(FUNC(adp_steuereinheit_device::psg_port_a_r));
+	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan0_w));
+	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr).latch_callback().set(FUNC(adp_steuereinheit_device::serienplan1_w));
+	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
+}
+
+void adp_steuereinheit_device::device_start()
+{
+}
+
+u8 adp_steuereinheit_device::irq_vector_r()
+{
+	return m_duart->get_irq_vector();
+}
+
+void adp_steuereinheit_device::duart_output_w(u8 data)
+{
+	m_duart_output_cb(data);
+}
+
+u8 adp_steuereinheit_device::duart_input_r()
+{
+	return m_duart_input_cb();
+}
+
+void adp_steuereinheit_device::irq_w(int state)
+{
+	m_irq_cb(state);
+}
+
+u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
+{
+	u16 const address = offset << 1;
+	switch (address & 0x1c0)
+	{
+	case 0x100:
+		return (m_input_cb(0, mem_mask) & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
+	case 0x140: return 0xff00 | m_psg->data_r();
+	case 0x180: return 0xff00 | m_duart->read((address >> 1) & 0x0f);
+	default: return 0xffff;
+	}
+}
+
+void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
+{
+	u16 const address = offset << 1;
+	u8 const value = ACCESSING_BITS_0_7 ? data : data >> 8;
+	switch (address & 0x1c0)
+	{
+	case 0x000:
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
+			m_dac->data_w(value);
+		break;
+	case 0x0c0:
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
+		{
+			for (unsigned slot = 0; slot < 2; ++slot)
+			{
+				for (int bit = 7; bit >= 0; --bit)
+				{
+					m_serienplan[slot]->data_w(BIT(value, bit));
+					m_serienplan[slot]->clock_w(0);
+					m_serienplan[slot]->clock_w(1);
+				}
+				m_serienplan[slot]->clock_w(0);
+			}
+			m_shift_cb(value);
+			// J6 EnST shares the U5 output with EnANZ.
+			m_servicet->enable_w(BIT(value, U5_ENANZ1));
+		}
+		break;
+	case 0x100:
+		m_output_cb(0, data, mem_mask);
+		// J6 DataST is U1 D0. Model the distributed EXTCLK-derived
+		// shift pulse at the I/O write, as for the other U1 shift chains.
+		m_servicet->data_w(BIT(value, U1_1MA));
+		m_servicet->clock_w(1);
+		m_servicet->clock_w(0);
+		m_serienplan[0]->enable_w(BIT(value, 5));
+		m_serienplan[1]->enable_w(BIT(value, 7));
+		break;
+	case 0x140:
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
+			m_psg->address_data_w((address >> 1) & 1, value);
+		break;
+	case 0x180:
+		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
+			m_duart->write((address >> 1) & 0x0f, value);
+		break;
+	}
+}
+
