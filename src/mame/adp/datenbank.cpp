@@ -423,7 +423,8 @@ void datenbank_state::funland_mem(address_map &map)
 	map(0x800080, 0x80009f).rw("videocontroller0", FUNC(adp_videocontroller_device::read), FUNC(adp_videocontroller_device::write));
 	map(0x8000c1, 0x8000c1).w(FUNC(datenbank_state::mux2_w)); // Y3 SP/ME II out
 	map(0x800100, 0x800100).lr8(NAME([this]() { return uint8_t(m_sound_line); })); // sound board serial data
-	map(0x800101, 0x800101).rw(FUNC(datenbank_state::mux_r), FUNC(datenbank_state::mux_w)); // Y4 SP/ME I out / Inputs
+	// The unconnected active-low button chain must idle high or the payout key repeats.
+	map(0x800101, 0x800101).lr8(NAME([this]() { return u8(mux_r() | (1 << board::U10_OUTT1)); })).w(FUNC(datenbank_state::mux_w));
 	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
 	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
 	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
