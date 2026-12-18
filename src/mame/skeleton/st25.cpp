@@ -270,9 +270,11 @@ void st25_state::st25_1(machine_config &config)
 	m_maincpu->p2_out_cb().set(FUNC(st25_state::p2_w));
 	m_maincpu->txd_handler<0>().set(FUNC(st25_state::service_data_w));
 	m_maincpu->sck_out_cb().set(FUNC(st25_state::service_clock_w));
-	//m_maincpu->txd1_cb().set(FUNC(st25_state::txd1_w)); // Money
 
-	RS232_PORT(config, m_rs232); // NSM DATAprint
+	RS232_PORT(config, m_rs232, default_rs232_devices, "printer"); // NSM DATAprint
+	m_maincpu->txd_handler<1>().set(m_rs232, FUNC(rs232_port_device::write_txd));
+	m_rs232->rxd_handler().set(m_maincpu, FUNC(v25_device::rxd_w<1>));
+	m_rs232->cts_handler().set(m_maincpu, FUNC(v25_device::cts_w<1>));
 
 	M48T58(config, m_rtc, 0); // ST M48T18-150PC1
 
