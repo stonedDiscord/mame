@@ -94,6 +94,7 @@ adp_videocontroller_device &adp_videocontroller_device::set_high_resolution(bool
 
 void adp_videocontroller_device::device_start()
 {
+	m_acrtc->set_auto_configure_screen(m_auto_configure_screen);
 }
 
 void adp_videocontroller_device::palette_init(palette_device &palette) const
@@ -111,8 +112,8 @@ void adp_videocontroller_device::hd63484_map(address_map &map)
 {
 	if (m_encoder)
 	{
-		map(0x00000, 0x7ffff).rom().region(m_gfx_region, 0);
-		map(0x80000, 0xfffff).ram();
+		map(0x00000, 0x1ffff).mirror(0x60000).ram();
+		map(0x80000, 0xfffff).rom().region(m_gfx_region, 0);
 	}
 	else if (m_ram_first)
 	{

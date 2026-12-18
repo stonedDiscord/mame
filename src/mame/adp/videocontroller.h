@@ -20,6 +20,7 @@ public:
 	adp_videocontroller_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
 	adp_videocontroller_device &set_high_resolution(bool enabled = true);
 	adp_videocontroller_device &set_gfx_region(const char *tag) { m_gfx_region = tag; return *this; }
+	adp_videocontroller_device &set_auto_configure_screen(bool enabled) { m_auto_configure_screen = enabled; return *this; }
 	u16 read(offs_t offset, u16 mem_mask = ~0);
 	virtual void write(offs_t offset, u16 data, u16 mem_mask = ~0);
 
@@ -34,11 +35,12 @@ protected:
 private:
 	void hd63484_map(address_map &map) ATTR_COLD;
 	bool m_high_resolution = false;
+	bool m_auto_configure_screen = true;
 	required_device<hd63484_device> m_acrtc;
 	required_device<palette_device> m_palette;
 	const char *m_gfx_region = ":gfx1";
 	bool m_encoder = false;
-	bool m_ram_first = false;
+	bool m_ram_first = true;
 };
 
 class adp_videocontroller_encoder_device : public adp_videocontroller_device
