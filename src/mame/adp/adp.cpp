@@ -78,7 +78,7 @@ Quick Jack administration/service mode:
 */
 
 #include "emu.h"
-#include "diserial.h"
+#include "cpu/mcs51/i8051.h"
 #include "adp_steuereinheit.h"
 #include "adp_sus.h"
 #include "videocontroller.h"
@@ -91,117 +91,6 @@ Quick Jack administration/service mode:
 
 
 namespace {
-
-// Kimme und Korn F2 rifle controller.  Simulate the serial protocol until
-// the 8051's optical sensor and counter hardware is understood.
-class kkorn_rifle_device : public device_t, public device_buffered_serial_interface<8>
-{
-public:
-	kkorn_rifle_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
-	auto txd_handler() { return m_txd.bind(); }
-	void write_rxd(int state) { rx_w(state); }
-
-protected:
-	virtual void device_start() override
-	{
-		save_item(NAME(m_phase));
-		save_item(NAME(m_x));
-		save_item(NAME(m_trigger));
-		save_item(NAME(m_cocked));
-	}
-
-	virtual void device_reset() override
-	{
-		set_data_frame(1, 8, PARITY_NONE, STOP_BITS_1);
-		set_rate(clock());
-		clear_fifo();
-		transmit_register_reset();
-		receive_register_reset();
-		m_txd(1);
-		m_phase = 0;
-		m_trigger = false;
-		m_cocked = false;
-	}
-
-	virtual void tra_callback() override { m_txd(transmit_register_get_data_bit()); }
-	virtual void received_byte(u8 data) override;
-
-private:
-	devcb_write_line m_txd;
-	required_ioport m_buttons;
-	required_ioport m_gunx;
-	required_ioport m_guny;
-	u16 m_x = 0;
-	u8 m_phase = 0;
-	bool m_trigger = false;
-	bool m_cocked = false;
-};
-
-} // anonymous namespace
-
-DEFINE_DEVICE_TYPE(KKORN_RIFLE, kkorn_rifle_device, "kkornrifle", "Kimme und Korn rifle controller")
-
-namespace {
-
-kkorn_rifle_device::kkorn_rifle_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
-	device_t(mconfig, KKORN_RIFLE, tag, owner, clock),
-	device_buffered_serial_interface(mconfig, *this),
-	m_txd(*this),
-	m_buttons(*this, "^RIFLE"),
-	m_gunx(*this, "^GUNX"),
-	m_guny(*this, "^GUNY")
-{
-}
-
-void kkorn_rifle_device::received_byte(u8 data)
-{
-	if ((data & 0xf0) != 0x10)
-		return;
-
-	// F2 sends one part of a shot per poll (see controller ROM at 0307).
-	// The F4 program converts the latched counters at 4c1e.
-	u8 const buttons = m_buttons->read();
-	bool const trigger = BIT(buttons, 0);
-	if (BIT(buttons, 1))
-		m_cocked = true;
-
-	if (m_phase == 1)
-	{
-		transmit_byte(0x10);
-		transmit_byte(m_x >> 8);
-		transmit_byte(m_x);
-		m_phase = 2;
-	}
-	else if (m_phase == 2)
-	{
-		transmit_byte(0x16);
-		transmit_byte(0x40); // approximate sensor strength
-		m_phase = 0;
-	}
-	else if (m_cocked && trigger && !m_trigger)
-	{
-		// F4 computes X = counter * 2/3 - 68 and Y = 318 - scanline.
-		// The HD63484 drawing origin is at the bottom of the screen.
-		u16 const y = 31 + m_guny->read();
-		m_x = ((m_gunx->read() + 68) * 3 + 1) / 2;
-		transmit_byte(0x11);
-		transmit_byte(y >> 8);
-		transmit_byte(y);
-		m_cocked = false;
-		m_phase = 1;
-	}
-	else if (data == 0x10)
-	{
-		if (!m_cocked)
-			transmit_byte(0x13);
-		else
-		{
-			transmit_byte(0x12);
-			transmit_byte(0x40);
-		}
-	}
-	m_trigger = trigger;
-}
 
 class adp_state : public driver_device
 {
@@ -237,18 +126,61 @@ private:
 class kkorn_state : public adp_state
 {
 public:
-	using adp_state::adp_state;
+	kkorn_state(const machine_config &mconfig, device_type type, const char *tag) :
+		adp_state(mconfig, type, tag),
+		m_rifle(*this, "rifle"),
+		m_buttons(*this, "RIFLE"),
+		m_gunx(*this, "GUNX"),
+		m_guny(*this, "GUNY")
+	{ }
+
+	DECLARE_INPUT_CHANGED_MEMBER(cock_rifle);
+	DECLARE_INPUT_CHANGED_MEMBER(fire_rifle);
 	void kkornf4(machine_config &config);
 
 protected:
 	virtual void machine_start() override
 	{
+		m_scan_timer = timer_alloc(FUNC(kkorn_state::scan_tick), this);
+		save_item(NAME(m_rxd));
+		save_item(NAME(m_cocked));
+		save_item(NAME(m_line));
+		save_item(NAME(m_light));
+		save_item(NAME(m_counter));
 		save_item(NAME(m_shift));
 		save_item(NAME(m_row));
 		save_item(NAME(m_column));
 	}
 
+	virtual void machine_reset() override
+	{
+		m_rxd = true;
+		m_cocked = false;
+		m_light = false;
+		m_line = 0;
+		m_scan_timer->adjust(attotime::zero, 0, attotime::from_usec(64));
+	}
+
 private:
+	void rifle_program(address_map &map);
+	void rifle_data(address_map &map);
+	TIMER_CALLBACK_MEMBER(scan_tick);
+	u8 rifle_p1_r();
+	void rifle_p1_w(u8 data);
+	u8 rifle_p3_r();
+	void rifle_rx_w(int state) { m_rxd = state; }
+
+	required_device<i8031_device> m_rifle;
+	required_ioport m_buttons;
+	required_ioport m_gunx;
+	required_ioport m_guny;
+	emu_timer *m_scan_timer = nullptr;
+	bool m_rxd = true;
+	bool m_cocked = false;
+	bool m_light = false;
+	u16 m_line = 0;
+	u16 m_counter = 0;
+
 	void mux_w(u16 data);
 	void strobe_w(u8 data);
 	u16 mux_r();
@@ -257,6 +189,64 @@ private:
 	u8 m_row = 0;
 	u8 m_column = 0;
 };
+
+void kkorn_state::rifle_program(address_map &map)
+{
+	map(0x0000, 0x7fff).rom();
+}
+
+void kkorn_state::rifle_data(address_map &map)
+{
+	map(0x3fff, 0x3fff).lr8(NAME([this]() { return u8(m_counter); }));
+	map(0x4000, 0x4000).lr8(NAME([this]() { return u8(m_counter >> 8); }));
+	map(0xc000, 0xdfff).ram();
+}
+
+INPUT_CHANGED_MEMBER(kkorn_state::cock_rifle)
+{
+	if (newval)
+		m_cocked = true;
+}
+
+INPUT_CHANGED_MEMBER(kkorn_state::fire_rifle)
+{
+	if (newval)
+		m_cocked = false;
+}
+
+u8 kkorn_state::rifle_p1_r()
+{
+	// Cocking lever on P1.7, vertical blanking on P1.1.
+	return 0x7d | (BIT(m_buttons->read(), 1) ? 0 : 0x80) | (m_line >= 328 ? 2 : 0);
+}
+
+void kkorn_state::rifle_p1_w(u8 data)
+{
+	if (!BIT(data, 3))
+		m_light = false;
+}
+
+u8 kkorn_state::rifle_p3_r()
+{
+	// RXD, cocked switch (INT0) and optical latch (INT1).
+	return 0xf2 | m_rxd | (m_cocked ? 0 : 4) | (m_light ? 8 : 0);
+}
+
+TIMER_CALLBACK_MEMBER(kkorn_state::scan_tick)
+{
+	// Approximate the CRT spot with a band of illuminated lines.  F2
+	// counts horizontal sync pulses on T0 and averages the samples.
+	m_line = (m_line + 1) % 336;
+	m_rifle->set_input_line(MCS51_T0_LINE, ASSERT_LINE);
+	m_rifle->set_input_line(MCS51_T0_LINE, CLEAR_LINE);
+
+	int const y = 31 + m_guny->read();
+	if (std::abs(int(m_line) - y) <= 7)
+	{
+		m_counter = ((m_gunx->read() + 68) * 3 + 1) / 2;
+		m_light = true;
+	}
+}
 
 void kkorn_state::mux_w(u16 data)
 {
@@ -395,8 +385,8 @@ static INPUT_PORTS_START( kkornf4 )
 	PORT_BIT( 0xc0000, IP_ACTIVE_LOW, IPT_UNUSED )
 
 	PORT_START("RIFLE")
-	PORT_BIT( 0x0001, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_NAME("Trigger")
-	PORT_BIT( 0x0002, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_NAME("Cock Rifle")
+	PORT_BIT( 0x0001, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_NAME("Trigger") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(kkorn_state::fire_rifle), 0)
+	PORT_BIT( 0x0002, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_NAME("Cock Rifle") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(kkorn_state::cock_rifle), 0)
 
 	PORT_START("GUNX")
 	PORT_BIT( 0x1ff, 192, IPT_LIGHTGUN_X ) PORT_MINMAX(0, 383) PORT_SENSITIVITY(50) PORT_KEYDELTA(10) PORT_CROSSHAIR(X, 1.0, 0.0, 0.0)
@@ -533,12 +523,19 @@ void kkorn_state::kkornf4(machine_config &config)
 	m_steuereinheit->output_callback().set(FUNC(kkorn_state::mux_w));
 	m_steuereinheit->shift_callback().set(FUNC(kkorn_state::strobe_w));
 
-	// DUART B uses an external 16x clock (rate assumed).
-	constexpr int baud = 57600;
-	m_steuereinheit->subdevice<mc68681_device>("duart")->set_clocks(0, 0, baud * 16, 0);
-	kkorn_rifle_device &rifle(KKORN_RIFLE(config, "rifle", baud));
-	m_steuereinheit->serial_b_tx_callback().set(rifle, FUNC(kkorn_rifle_device::write_rxd));
-	rifle.txd_handler().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_b_rx_w));
+	// F2 uses timer 1 with SMOD=1 and TH1=ff (baud = oscillator / 192).
+	// Crystal frequency assumed.  DUART B selects the external 16x clock.
+	constexpr XTAL crystal = 11.0592_MHz_XTAL;
+	I8031(config, m_rifle, crystal);
+	m_rifle->set_addrmap(AS_PROGRAM, &kkorn_state::rifle_program);
+	m_rifle->set_addrmap(AS_DATA, &kkorn_state::rifle_data);
+	m_rifle->port_in_cb<1>().set(FUNC(kkorn_state::rifle_p1_r));
+	m_rifle->port_out_cb<1>().set(FUNC(kkorn_state::rifle_p1_w));
+	m_rifle->port_in_cb<3>().set(FUNC(kkorn_state::rifle_p3_r));
+	m_rifle->port_out_cb<3>().set(m_steuereinheit, FUNC(adp_steuereinheit_device::serial_b_rx_w)).bit(1);
+	m_steuereinheit->subdevice<mc68681_device>("duart")->set_clocks(0, 0, crystal.value() / 12, 0);
+	m_steuereinheit->serial_b_tx_callback().set(FUNC(kkorn_state::rifle_rx_w));
+	config.set_maximum_quantum(attotime::from_usec(3));
 }
 
 void adp_state::skattva(machine_config &config)
@@ -735,6 +732,9 @@ ROM_START( fstation )
 ROM_END
 
 ROM_START( kkornf4 )
+	ROM_REGION( 0x8000, "rifle", 0 )
+	ROM_LOAD( "gewehr_controller_f2.bin", 0x0000, 0x8000, CRC(57c20029) SHA1(f859701623a173cde9d3eefe22e2b149fbb9dc27) )
+
 	ROM_REGION16_BE( 0x100000, "maincpu", 0 )
 	ROM_LOAD16_BYTE( "kimme_und_korn_f4_i.u2", 0x00000, 0x20000, CRC(eb9aca01) SHA1(d38dbe7387824a18c7ba8b70691b7313bd604e28) )
 	ROM_LOAD16_BYTE( "kimme_und_korn_f4_ii.u6", 0x00001, 0x20000, CRC(84940a33) SHA1(efe167d07199d3200915fd355e30946a09c2ed23) )
