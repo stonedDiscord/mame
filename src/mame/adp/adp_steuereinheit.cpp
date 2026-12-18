@@ -77,6 +77,8 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 	m_dac(*this, "dac"),
 	m_serienplan(*this, "serienplan%u", 0U),
 	m_servicet(*this, "servicet"),
+	m_video_read_cb(*this, 0xffff),
+	m_video_write_cb(*this),
 	m_input_cb(*this, 0xffff),
 	m_output_cb(*this),
 	m_shift_cb(*this),
@@ -138,6 +140,7 @@ u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
 	u16 const address = offset << 1;
 	switch (address & 0x1c0)
 	{
+	case 0x080: return m_video_read_cb(offset & 0x1f, mem_mask);
 	case 0x100:
 		return (m_input_cb(0, mem_mask) & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
 	case 0x140: return 0xff00 | m_psg->data_r();
@@ -155,6 +158,9 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 	case 0x000:
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
 			m_dac->data_w(value);
+		break;
+	case 0x080:
+		m_video_write_cb(offset & 0x1f, data, mem_mask);
 		break;
 	case 0x0c0:
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)

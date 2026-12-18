@@ -19,6 +19,7 @@ public:
 	static constexpr u32 RAMDAC_MASK = 6;
 	adp_videocontroller_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
 	adp_videocontroller_device &set_high_resolution(bool enabled = true);
+	void set_mirrored_rom() { m_mirrored_rom = true; }
 	adp_videocontroller_device &set_gfx_region(const char *tag) { m_gfx_region = tag; return *this; }
 	adp_videocontroller_device &set_auto_configure_screen(bool enabled) { m_auto_configure_screen = enabled; return *this; }
 	u16 read(offs_t offset, u16 mem_mask = ~0);
@@ -40,7 +41,7 @@ private:
 	required_device<palette_device> m_palette;
 	const char *m_gfx_region = ":gfx1";
 	bool m_encoder = false;
-	bool m_ram_first = true;
+	bool m_mirrored_rom = false;
 };
 
 class adp_videocontroller_encoder_device : public adp_videocontroller_device

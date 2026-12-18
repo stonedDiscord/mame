@@ -103,6 +103,8 @@ public:
 	static constexpr unsigned U10_OUTT1 = port_u10::U10_OUTT;
 	adp_steuereinheit_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
 
+	auto video_read_callback() { return m_video_read_cb.bind(); }
+	auto video_write_callback() { return m_video_write_cb.bind(); }
 	auto input_callback() { return m_input_cb.bind(); }
 	auto output_callback() { return m_output_cb.bind(); }
 	auto shift_callback() { return m_shift_cb.bind(); }
@@ -141,6 +143,8 @@ private:
 	required_device<ad7224_device> m_dac;
 	required_device_array<adp_bus_device, 2> m_serienplan;
 	required_device<adp_bus_device> m_servicet;
+	devcb_read16 m_video_read_cb;
+	devcb_write16 m_video_write_cb;
 	devcb_read16 m_input_cb;
 	devcb_write16 m_output_cb;
 	devcb_write8 m_shift_cb;

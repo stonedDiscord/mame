@@ -48,8 +48,7 @@ adp_videocontroller_device::adp_videocontroller_device(const machine_config &mco
 	device_t(mconfig, type, tag, owner, clock),
 	m_acrtc(*this, "acrtc"),
 	m_palette(*this, "palette"),
-	m_encoder(type == ADP_VIDEOCONTROLLER_ENCODER),
-	m_ram_first(type == ADP_VIDEOCONTROLLER)
+	m_encoder(type == ADP_VIDEOCONTROLLER_ENCODER)
 {
 }
 
@@ -68,11 +67,10 @@ void adp_videocontroller_device::device_add_mconfig(machine_config &config)
 	screen.set_screen_update(m_acrtc, FUNC(hd63484_device::update_screen));
 	screen.set_palette(m_palette);
 
-	PALETTE(config, m_palette, FUNC(adp_videocontroller_device::palette_init), 0x100);
+	palette_device &palette(PALETTE(config, m_palette, FUNC(adp_videocontroller_device::palette_init), 0x100));
 	HD63484(config, m_acrtc).set_addrmap(0, &adp_videocontroller_device::hd63484_map);
 	if (m_encoder)
 	{
-		palette_device &palette(PALETTE(config.replace(), m_palette, palette_device::BLACK, 0x100));
 		ramdac_device &ramdac(RAMDAC(config, "ramdac", palette));
 		ramdac.set_addrmap(0, &adp_videocontroller_encoder_device::ramdac_map);
 	}
@@ -110,15 +108,13 @@ void adp_videocontroller_device::palette_init(palette_device &palette) const
 
 void adp_videocontroller_device::hd63484_map(address_map &map)
 {
-	if (m_encoder)
+	if (!m_encoder)
 	{
 		map(0x00000, 0x1ffff).mirror(0x60000).ram();
-		map(0x80000, 0xfffff).rom().region(m_gfx_region, 0);
-	}
-	else if (m_ram_first)
-	{
-		map(0x00000, 0x1ffff).mirror(0x60000).ram();
-		map(0x80000, 0xfffff).rom().region(m_gfx_region, 0);
+		if (m_mirrored_rom)
+			map(0x80000, 0x9ffff).mirror(0x60000).rom().region(m_gfx_region, 0);
+		else
+			map(0x80000, 0xfffff).rom().region(m_gfx_region, 0);
 	}
 	else
 	{
@@ -129,9 +125,8 @@ void adp_videocontroller_device::hd63484_map(address_map &map)
 
 void adp_videocontroller_encoder_device::palette_init(palette_device &palette) const
 {
-	if (high_resolution())
-		for (int i = 0; i < palette.entries(); i++)
-			palette.set_pen_color(i, rgb_t(pal3bit(i >> 5), pal3bit(i >> 2), pal2bit(i)));
+	for (int i = 0; i < palette.entries(); i++)
+		palette.set_pen_color(i, high_resolution() ? rgb_t(pal3bit(i >> 5), pal3bit(i >> 2), pal2bit(i)) : rgb_t::black());
 }
 
 void adp_videocontroller_encoder_device::ramdac_map(address_map &map)
