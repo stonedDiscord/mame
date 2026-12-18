@@ -50,6 +50,8 @@ protected:
 	virtual void do_exec_full() override;
 	virtual void do_exec_partial() override;
 	virtual void execute_set_input(int inputnum, int state) override;
+	virtual u16 reset_vector() const { return 0xfffe; }
+	virtual u16 interrupt_vector() { return m_irq_vector; }
 
 	m740_device(const machine_config &mconfig, device_type type, const char *tag, device_t *owner, uint32_t clock);
 
