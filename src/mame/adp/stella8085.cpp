@@ -163,7 +163,7 @@ private:
 	uint8_t io9r() ATTR_COLD;
 	void io9w(uint8_t data) ATTR_COLD;
 
-	void makesound(uint8_t tone, uint8_t octave, uint8_t length);
+	void makesound(uint8_t tone, uint8_t octave, int duration_ms);
 	int soundfreq(uint8_t channel, uint8_t octave);
 	TIMER_CALLBACK_MEMBER(sound_stop);
 	TIMER_CALLBACK_MEMBER(rst55_tick);
@@ -647,7 +647,7 @@ void stella8085_state::sounddev(uint8_t data)
 	makesound(tone, octave, SND_PERIOD_US[m_snd_chan] / 1000);
 }
 
-void stella8085_state::makesound(uint8_t tone, uint8_t octave, uint8_t length)
+void stella8085_state::makesound(uint8_t tone, uint8_t octave, int duration_ms)
 {
 	// Only 4067 channels 1-12 are semitones; channel 0 is a rest. Channels 13-15 are
 	// the firmware's 0xFF idle spray between notes - ignore so the note rings out.
@@ -659,11 +659,11 @@ void stella8085_state::makesound(uint8_t tone, uint8_t octave, uint8_t length)
 		return;
 	}
 	int sfrq = soundfreq(tone, octave);
-	LOG("sound freq %d Hz for %d ms\n", sfrq, length);
+	LOG("sound freq %d Hz for %d ms\n", sfrq, duration_ms);
 	m_beep->set_clock(sfrq);
 	m_beep->set_state(1);
 	// hold the note until the next one arrives; stop if the tune ended (no refresh)
-	m_sound_timer->adjust(attotime::from_msec(length), 0);
+	m_sound_timer->adjust(attotime::from_msec(duration_ms), 0);
 }
 
 void stella8085_state::sound_clock_arm()
