@@ -8,7 +8,7 @@
 		<rect><color red="0.02" green="0.02" blue="0.025" /></rect>
 	</element>
 	<element name="alpha" defstate="0">
-		<led16seg><color red="1.0" green="0.70" blue="0.23" /></led16seg>
+		<led16seg><color red="1.0" green="0.13" blue="0.18" /></led16seg>
 	</element>
 	<element name="numeric" defstate="0">
 		<led7seg><color red="1.0" green="0.26" blue="0.15" /></led7seg>
@@ -60,6 +60,47 @@
 		<text string="Rück o."><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
 	</element>
 
+	<element name="glass"><rect><color red="0.025" green="0.045" blue="0.075" /></rect></element>
+	<element name="planet"><disk><color red="0.23" green="0.53" blue="0.12" /></disk></element>
+	<element name="sun"><disk><color red="1" green="0.74" blue="0.12" /></disk></element>
+	<element name="star"><text string="+" ><color red="0.62" green="0.69" blue="0.68" /></text></element>
+	<element name="title"><text string="Allfred"><color red="1" green="0.93" blue="0.49" /></text></element>
+	<element name="bonus"><text string="BONUS"><color red="0.90" green="0.83" blue="0.46" /></text></element>
+	<element name="rail"><rect><color red="0.63" green="0.32" blue="0.13" /></rect></element>
+	<element name="rail_edge"><rect><color red="0.98" green="0.61" blue="0.24" /></rect></element>
+	<element name="ladder"><rect><color red="0.25" green="0.15" blue="0.08" /></rect></element>
+	<element name="bazar"><text string="SPACE BAZAR"><color red="0.55" green="0.85" blue="0.82" /></text></element>
+	<element name="saucer">
+		<disk><bounds x="0" y="0.40" width="1" height="0.56" /><color red="0.85" green="0.48" blue="0.17" /></disk>
+		<disk><bounds x="0.24" y="0" width="0.52" height="0.64" /><color red="0.37" green="0.67" blue="0.66" /></disk>
+	</element>
+	<element name="insert_coin">
+		<rect><color red="0.17" green="0.22" blue="0.22" /></rect>
+		<rect><bounds x="0.45" y="0.10" width="0.10" height="0.43" /><color red="0.01" green="0.01" blue="0.01" /></rect>
+		<text string="Münze"><bounds x="0.05" y="0.63" width="0.90" height="0.25" /></text>
+	</element>
+	<element name="step_1000"><text string="1000"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_500"><text string="500"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_300"><text string="300"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_200"><text string="200"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_100"><text string="100"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_60"><text string="60"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_40"><text string="40"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_20"><text string="20"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_12"><text string="12"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_8"><text string="8"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_4"><text string="4"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_2"><text string="2"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_1"><text string="1"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="step_0"><text string="0"><color red="1" green="0.75" blue="0.37" /></text></element>
+	<element name="award_100"><text string="100"><color red="0.59" green="0.84" blue="0.72" /></text></element>
+	<element name="award_60"><text string="60"><color red="0.59" green="0.84" blue="0.72" /></text></element>
+	<element name="award_40"><text string="40"><color red="0.59" green="0.84" blue="0.72" /></text></element>
+	<element name="award_20"><text string="20"><color red="0.59" green="0.84" blue="0.72" /></text></element>
+	<element name="award_12"><text string="12"><color red="0.59" green="0.84" blue="0.72" /></text></element>
+	<element name="award_8"><text string="8"><color red="0.59" green="0.84" blue="0.72" /></text></element>
+	<element name="award_4"><text string="4"><color red="0.59" green="0.84" blue="0.72" /></text></element>
+
 	<group name="numeric_unit">
 		<bounds x="0" y="0" width="20" height="5" />
 		<repeat count="4">
@@ -72,6 +113,121 @@
 	</group>
 
 	<view name="Allfred">
+		<element ref="panel"><bounds x="0" y="0" width="600" height="710" /></element>
+		<element ref="glass"><bounds x="8" y="8" width="584" height="606" /></element>
+		<element ref="sun"><bounds x="173" y="25" width="82" height="82" /></element>
+		<element ref="planet"><bounds x="242" y="11" width="222" height="155" /></element>
+		<element ref="title"><bounds x="198" y="29" width="290" height="76" /></element>
+		<element ref="bonus"><bounds x="316" y="102" width="80" height="19" /></element>
+		<element ref="ladder"><bounds x="18" y="181" width="79" height="418" /></element>
+		<element ref="star"><bounds x="111" y="35" width="13" height="13" /></element>
+		<element ref="star"><bounds x="143" y="122" width="16" height="16" /></element>
+		<element ref="star"><bounds x="496" y="115" width="10" height="10" /></element>
+		<element ref="star"><bounds x="469" y="150" width="13" height="13" /></element>
+		<element ref="star"><bounds x="208" y="214" width="11" height="11" /></element>
+		<element ref="star"><bounds x="303" y="183" width="12" height="12" /></element>
+		<element ref="star"><bounds x="534" y="170" width="16" height="16" /></element>
+		<element ref="star"><bounds x="262" y="265" width="14" height="14" /></element>
+		<element ref="star"><bounds x="455" y="218" width="10" height="10" /></element>
+		<element ref="star"><bounds x="567" y="336" width="11" height="11" /></element>
+		<element ref="star"><bounds x="128" y="333" width="12" height="12" /></element>
+		<element ref="star"><bounds x="221" y="358" width="15" height="15" /></element>
+		<element ref="star"><bounds x="306" y="396" width="12" height="12" /></element>
+		<element ref="star"><bounds x="487" y="370" width="15" height="15" /></element>
+		<element ref="star"><bounds x="191" y="517" width="15" height="15" /></element>
+		<element ref="star"><bounds x="534" y="521" width="10" height="10" /></element>
+		<element ref="star"><bounds x="444" y="522" width="14" height="14" /></element>
+		<element ref="rail"><bounds x="111" y="201" width="333" height="15" /></element>
+		<element ref="rail_edge"><bounds x="111" y="201" width="333" height="3" /></element>
+		<element ref="rail"><bounds x="157" y="296" width="420" height="15" /></element>
+		<element ref="rail_edge"><bounds x="157" y="296" width="420" height="3" /></element>
+		<element ref="rail"><bounds x="116" y="421" width="454" height="15" /></element>
+		<element ref="rail_edge"><bounds x="116" y="421" width="454" height="3" /></element>
+		<element ref="rail"><bounds x="103" y="583" width="464" height="15" /></element>
+		<element ref="rail_edge"><bounds x="103" y="583" width="464" height="3" /></element>
+		<element ref="bonus"><bounds x="118" y="176" width="103" height="23" /></element>
+		<element ref="award_100"><bounds x="114" y="220" width="82" height="45" /></element>
+		<element ref="award_60"><bounds x="385" y="253" width="66" height="42" /></element>
+		<element ref="bazar"><bounds x="474" y="264" width="95" height="22" /></element>
+		<element ref="award_20"><bounds x="176" y="377" width="62" height="38" /></element>
+		<element ref="award_40"><bounds x="496" y="378" width="62" height="38" /></element>
+		<element ref="bazar"><bounds x="369" y="397" width="101" height="22" /></element>
+		<element ref="bazar"><bounds x="105" y="461" width="100" height="24" /></element>
+		<element ref="saucer"><bounds x="348" y="218" width="82" height="27" /></element>
+		<element ref="saucer"><bounds x="268" y="361" width="72" height="30" /></element>
+		<element ref="saucer"><bounds x="215" y="479" width="179" height="73" /></element>
+		<element ref="saucer"><bounds x="262" y="555" width="56" height="24" /></element>
+		<element ref="award_12"><bounds x="121" y="545" width="61" height="35" /></element>
+		<element ref="award_8"><bounds x="337" y="542" width="57" height="38" /></element>
+		<element ref="award_4"><bounds x="501" y="543" width="57" height="38" /></element>
+		<element ref="display"><bounds x="499" y="32" width="62" height="29" /></element>
+		<element ref="display"><bounds x="326" y="123" width="57" height="27" /></element>
+		<element ref="display"><bounds x="231" y="492" width="149" height="27" /></element>
+		<element ref="step_1000"><bounds x="23" y="185" width="68" height="25" /></element>
+		<element ref="step_500"><bounds x="23" y="214" width="68" height="25" /></element>
+		<element ref="step_300"><bounds x="23" y="243" width="68" height="25" /></element>
+		<element ref="step_200"><bounds x="23" y="272" width="68" height="25" /></element>
+		<element ref="step_100"><bounds x="23" y="301" width="68" height="25" /></element>
+		<element ref="step_60"><bounds x="23" y="330" width="68" height="25" /></element>
+		<element ref="step_40"><bounds x="23" y="359" width="68" height="25" /></element>
+		<element ref="step_20"><bounds x="23" y="388" width="68" height="25" /></element>
+		<element ref="step_12"><bounds x="23" y="417" width="68" height="25" /></element>
+		<element ref="step_8"><bounds x="23" y="446" width="68" height="25" /></element>
+		<element ref="step_4"><bounds x="23" y="475" width="68" height="25" /></element>
+		<element ref="step_2"><bounds x="23" y="504" width="68" height="25" /></element>
+		<element ref="step_1"><bounds x="23" y="533" width="68" height="25" /></element>
+		<element ref="step_0"><bounds x="23" y="562" width="68" height="25" /></element>
+
+		<!-- Credit and bonus displays sit above the playfield, with the message display below. -->
+		<param name="unit" value="4" />
+		<group ref="numeric_unit"><bounds x="501" y="35" width="57" height="24" /></group>
+		<param name="unit" value="1" />
+		<group ref="numeric_unit"><bounds x="328" y="126" width="54" height="21" /></group>
+		<repeat count="12">
+			<param name="digit" start="0" increment="1" />
+			<param name="x" start="235" increment="11.8" />
+			<element ref="alpha" name="alpha~digit~">
+				<bounds x="~x~" y="497" width="11" height="18" />
+			</element>
+		</repeat>
+
+		<element ref="insert_coin" inputtag="COIN" inputmask="0x02">
+			<bounds x="511" y="69" width="45" height="57" />
+		</element>
+
+		<element ref="wsm" inputtag="TZ0" inputmask="0x0002">
+			<bounds x="14" y="632" width="108" height="30" />
+		</element>
+		<element ref="nachwin" inputtag="TZ1" inputmask="0x0001">
+			<bounds x="130" y="632" width="108" height="30" />
+		</element>
+		<element ref="wechsel" inputtag="TZ1" inputmask="0x0002">
+			<bounds x="246" y="632" width="108" height="30" />
+		</element>
+		<element ref="return" inputtag="TZ0" inputmask="0x0100">
+			<bounds x="362" y="632" width="108" height="30" />
+		</element>
+		<element ref="risk" inputtag="TZ1" inputmask="0x0004">
+			<bounds x="478" y="632" width="108" height="30" />
+		</element>
+		<element ref="annahme" inputtag="TZ3" inputmask="0x0001">
+			<bounds x="14" y="668" width="108" height="30" />
+		</element>
+		<element ref="hold1" inputtag="TZ3" inputmask="0x0002">
+			<bounds x="130" y="668" width="108" height="30" />
+		</element>
+		<element ref="hold2" inputtag="TZ3" inputmask="0x0004">
+			<bounds x="246" y="668" width="108" height="30" />
+		</element>
+		<element ref="hold3" inputtag="TZ3" inputmask="0x0008">
+			<bounds x="362" y="668" width="108" height="30" />
+		</element>
+		<element ref="start" inputtag="TZ1" inputmask="0x0008">
+			<bounds x="478" y="668" width="108" height="30" />
+		</element>
+	</view>
+
+	<view name="Diagnostics">
 		<element ref="panel"><bounds x="0" y="0" width="140" height="68" /></element>
 		<element ref="display"><bounds x="5" y="4" width="130" height="18" /></element>
 		<repeat count="12">

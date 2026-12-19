@@ -41,7 +41,8 @@ public:
 		m_magnet(*this, "magnet%u", 0U),
 		m_lamps(*this, "lamp%u_%u", 0U, 0U),
 		m_leds(*this, "led%u", 0U),
-		m_tasten(*this, "TZ%u", 0U)
+		m_tasten(*this, "TZ%u", 0U),
+		m_coin_validator(*this, "COIN")
 	{ }
 
 	void disc4000(machine_config &config) ATTR_COLD;
@@ -68,6 +69,7 @@ private:
 	output_finder<16, 12> m_lamps;
 	output_finder<2> m_leds;
 	optional_ioport_array<8> m_tasten;
+	optional_ioport m_coin_validator;
 
 	uint8_t m_ma1;
 	uint8_t m_ma2;
@@ -221,7 +223,7 @@ void stellafr_state::disc_strobe_w(bool enable)
 			}
 			else
 				m_payout_sensors |= 0x0f; // cabinet with stocked tubes
-			m_coin_sensors = 0x3f; // parallel coin validator outputs, idle high
+			m_coin_sensors = m_coin_validator->read();
 			u16 const keys = m_tasten[BIT(~m_mux1, 12, 3)].read_safe(0xffff);
 			m_button_shift = u8(keys);
 			m_button2_shift = keys >> 8;
@@ -437,6 +439,15 @@ static INPUT_PORTS_START( allfred )
 	PORT_START("IN0")
 	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_UNUSED )
 	PORT_INCLUDE(adp_service_door)
+
+	// Parallel validator outputs in OUTEMP shift order. The firmware
+	// sets the value of each channel for the configured currency.
+	PORT_START("COIN")
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN2 ) PORT_IMPULSE(4)
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(4)
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN4 ) PORT_IMPULSE(4)
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_COIN3 ) PORT_IMPULSE(4)
+	PORT_BIT( 0x30, IP_ACTIVE_LOW, IPT_UNUSED )
 
 	PORT_START("TZ0")
 	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_GAMBLE_PAYOUT ) PORT_NAME("Token Return")
