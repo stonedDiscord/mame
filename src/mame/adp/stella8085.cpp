@@ -91,20 +91,18 @@ private:
 	uint8_t m_optic = 0x00;
 
 	// coin acceptor sequencer: an IPT_COIN press is replayed as the light-barrier
-	// sequence the firmware validates (one LIM denomination pulse, then LIG).
+	// sequence the firmware validates for the selected coin unit.
 	uint8_t m_coin_seq = 0;       // 0 = idle, otherwise the current step
 	uint8_t m_coin_lim = 0;       // LIM denomination bit for the coin being inserted
 	// Physical RL levels: lines idle HIGH, a coin/eject pulses them LOW (the i8279
 	// inverts for the firmware). These hold which line is currently pulled low.
 	uint8_t m_coin_lim_out = 0;   // LIM bit (TZ1 0-3) currently pulsed low (0 = none)
 	uint8_t m_coin_lig = 0;       // LIG (TZ1 bit7): 1 = pulsed low, 0 = idle high
-	uint8_t m_coin_ruem = 0;      // RUEM (TZ2 bit4): physical rest = LOW (firmware reads it high)
-	uint8_t m_coin_zem = 0;       // ZEM1 (TZ2 bit6 Fadenfoul): 1 = pulsed low, 0 = idle high
 	uint8_t m_coin_keys = 0;      // previous IPT_COIN key state, for edge detection
 
 	uint8_t m_lia_out = 0;        // LIA bits (TZ2 0-3) currently blocked low (0 = none, all high)
 	uint8_t m_aw_state = 0x0f;    // previous AW1-4 state for edge detection (idle high)
-	bool m_short_test = false;    // D6 (port A bit6): coin-barrier self-test drive, latched in io70
+	bool m_short_test = true;     // coin-barrier self-test state, controlled by port A D6
 	uint8_t m_lia_seq = 0;        // LIA block sequence step
 	uint8_t m_lia_bit = 0;        // LIA bits (channels) whose ejected coin is in transit
 
@@ -206,8 +204,6 @@ void stella8085_state::machine_start()
 	save_item(NAME(m_coin_lim));
 	save_item(NAME(m_coin_lim_out));
 	save_item(NAME(m_coin_lig));
-	save_item(NAME(m_coin_ruem));
-	save_item(NAME(m_coin_zem));
 	save_item(NAME(m_coin_keys));
 	save_item(NAME(m_lia_out));
 	save_item(NAME(m_aw_state));
@@ -224,6 +220,12 @@ void stella8085_state::machine_reset()
 {
 	m_kbd_sl = 0;
 	m_io71_last = 0;
+	m_short_test = true; // D6 starts low with the acceptor ground disconnected
+	m_coin_timer->adjust(attotime::never);
+	m_coin_seq = 0;
+	m_coin_lim_out = 0;
+	m_coin_lig = 0;
+	machine().bookkeeping().coin_lockout_global_w(true);
 	m_snd_chan = 0;
 	m_sound_timer->adjust(attotime::never);
 	m_beep->set_state(0);
@@ -400,9 +402,6 @@ uint8_t stella8085_state::kbd_rl_r()
 	// This returns the physical RL pin levels; the i8279 inverts them into its sensor
 	// RAM (rl = in_rl ^ 0xff, see i8279.cpp), so the firmware reads the complement.
 	//
-	// m_short_test (port-A D6) is the coin-barrier self-test: when set, every checked
-	// barrier reads blocked (low). The firmware toggles it and verifies high then low.
-
 	if (m_is_4087)
 	{
 		// 4087 schematic: ICC10 gates LiZM and LiZS onto TZ0 RL5 and RL6.
@@ -423,6 +422,9 @@ uint8_t stella8085_state::kbd_rl_r()
 		const uint8_t keys = data & 0x0f;
 		const uint8_t pressed = keys & ~m_coin_keys;
 		m_coin_keys = keys;
+		if (m_short_test)
+			return 0xff;
+
 		if (pressed && m_coin_seq == 0)
 		{
 			m_coin_lim = pressed & (~pressed + 1); // a single denomination
@@ -430,17 +432,17 @@ uint8_t stella8085_state::kbd_rl_r()
 			m_coin_timer->adjust(attotime::zero);
 		}
 		// bits 4-6 (NC, MK) idle high; bit7 = LIG (common coin barrier) pulses low.
-		data = 0x70 | (0x0f & ~m_coin_lim_out) | ((m_coin_lig || m_short_test) ? 0x00 : 0x80);
+		data = 0x70 | (0x0f & ~m_coin_lim_out) | (m_coin_lig ? 0x00 : 0x80);
 	}
 	else if (row == 2)
 	{
-		// TZ2 = internal coin-mechanism barriers. Rest: LIA(0-3), LÜ(5), ZEM1(6),
-		// ZEM2(7) idle HIGH, RUEM(4) idles LOW. A coin pulses ZEM1 low; an ejected
-		// coin pulses its LIA line low. The self-test blocks LIA 0-3 / LÜ 5 / ZEM1 6.
+		// LiA is the lower coin-entry barrier (Disc 3000 manual, pp. 29 and 56).
+		// With the acceptor powered, the four tube and overflow returns idle low.
 		if (m_short_test)
-			data = 0x80; // ZEM2 high; LIA / LÜ / ZEM1 / RUEM all low (blocked)
-		else
-			data = 0xa0 | (0x0f & ~m_lia_out) | (m_coin_ruem ? 0x10 : 0x00) | (m_coin_zem ? 0x00 : 0x40);
+			return 0xff;
+
+		const uint8_t lower = m_coin_seq == 3 ? m_coin_lim : 0;
+		return 0x0f & ~(m_lia_out | lower);
 	}
 
 	return data;
@@ -448,27 +450,26 @@ uint8_t stella8085_state::kbd_rl_r()
 
 TIMER_CALLBACK_MEMBER(stella8085_state::coin_seq_tick)
 {
-	// Replay the line levels as a coin passes the barriers (lines drop LOW).
-	// TODO: exact sequence/timing vs the firmware; coin crediting is deferred.
+	// Approximate the time taken for a coin to pass each barrier.
 	switch (m_coin_seq)
 	{
-	case 1: // coin dropping past the denomination + Fadenfoul: LIM_n + ZEM1 low
+	case 1: // coin passing the upper denomination barrier
 		m_coin_lim_out = m_coin_lim;
-		m_coin_zem = 1;
 		m_coin_lig = 1;
 		m_coin_seq = 2;
 		m_coin_timer->adjust(attotime::from_msec(40));
 		break;
-	case 2: // coin past the denomination, still at the common barrier: LIM high, LIG low
+	case 2: // coin reaches the lower denomination barrier
 		m_coin_lim_out = 0;
-		m_coin_zem = 1;
-		m_coin_lig = 1;
 		m_coin_seq = 3;
-		m_coin_timer->adjust(attotime::from_msec(80));
+		m_coin_timer->adjust(attotime::from_msec(60));
+		break;
+	case 3: // lower barrier clears while the last part of the coin passes LIG
+		m_coin_seq = 4;
+		m_coin_timer->adjust(attotime::from_msec(20));
 		break;
 	default: // coin has fully passed - back to idle (all lines high)
 		m_coin_lim_out = 0;
-		m_coin_zem = 0;
 		m_coin_lig = 0;
 		m_coin_seq = 0;
 		break;
@@ -582,7 +583,8 @@ void stella8085_state::io70(uint8_t data)
 	if (ejected)
 		popmessage("eject %d%d%d%d MP %d SZ %d D6 %d PA7 %d\n", AW4,AW3,AW2,AW1,MP,SZ,D6,PA7);
 
-	machine().bookkeeping().coin_lockout_global_w(MP); // coin magnet
+	// Energizing the magnet releases the coin gate.
+	machine().bookkeeping().coin_lockout_global_w(!MP);
 	machine().bookkeeping().coin_counter_w(0,AW1); // coin eject (active low)
 	machine().bookkeeping().coin_counter_w(1,AW2);
 	machine().bookkeeping().coin_counter_w(2,AW3);
@@ -601,8 +603,9 @@ void stella8085_state::io70(uint8_t data)
 		}
 	}
 
-	// D6 ("Short test") drives the LIA/LIG coin-barrier self-test; kbd_rl_r reads it back.
-	m_short_test = D6;
+	// On the 4087, D6 turns on TR65 to ground the coin acceptor. The short
+	// test turns TR65 off, which changes the levels read in kbd_rl_r.
+	m_short_test = !D6;
 
 }
 
