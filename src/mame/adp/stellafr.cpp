@@ -16,6 +16,7 @@ German Fruit Machines / Gambling Machines
 //#define VERBOSE 1
 #include "logmacro.h"
 
+#include "allfred.lh"
 #include "disc4000.lh"
 #include "m55f1.lh"
 #include "stellafr.lh"
@@ -32,6 +33,9 @@ public:
 		driver_device(mconfig, type, tag),
 		m_steuereinheit(*this, "steuereinheit"),
 		m_soundboard(*this, "soundboard"),
+		m_sus_nvram(*this, "sus:nvram"),
+		m_alpha(*this, "alpha%u", 0U),
+		m_numeric(*this, "numeric%u_%u", 0U, 0U),
 		m_anzdigit(*this, "anzdigit%u_%u", 0U, 0U),
 		m_anzled(*this, "anzled%u", 0U),
 		m_magnet(*this, "magnet%u", 0U),
@@ -55,6 +59,9 @@ private:
 
 	required_device<adp_steuereinheit_device> m_steuereinheit;
 	optional_device<adp_soundkarte_device> m_soundboard;
+	optional_shared_ptr<u16> m_sus_nvram;
+	output_finder<12> m_alpha;
+	output_finder<5, 4> m_numeric;
 	output_finder<8, 4> m_anzdigit;
 	output_finder<5> m_anzled;
 	output_finder<2> m_magnet;
@@ -82,6 +89,7 @@ private:
 	uint8_t m_disc_phase[3]{};
 	uint8_t m_disc_sensors = 0;
 	bool m_allfred_cabinet = false;
+	u8 m_allfred_scan[2][32]{};
 	uint16_t m_payout_latch = 0;
 	uint64_t m_payout_eject_ms[4]{};
 	uint8_t m_payout_sensors = 0;
@@ -92,6 +100,8 @@ private:
 	void mux_strobe_w(uint8_t data);
 	void disc_strobe_w(bool enable);
 	void anz_strobe();
+	void allfred_anz_strobe();
+	void update_allfred_display();
 	static uint8_t seg_remap(int field, uint8_t data);
 	void duart_output_w(uint8_t data);
 	void controller_output_w(offs_t offset, u16 data, u16 mem_mask);
@@ -228,6 +238,9 @@ uint8_t stellafr_state::seg_remap(int field, uint8_t data)
 
 void stellafr_state::anz_strobe()
 {
+	if (m_allfred_cabinet)
+		allfred_anz_strobe();
+
 	int const select = m_anz_bank ? ((m_mux1 >> 12) & 0x0f) : ((m_mux1 >> 4) & 0x0f);
 	int const position = 7 - (select & 7);
 	int const module = position >= 4;
@@ -256,6 +269,57 @@ void stellafr_state::anz_strobe()
 	m_magnet[0] = BIT(aux, 4);
 	m_magnet[1] = BIT(aux, 5);
 	m_anz_bank ^= 1;
+}
+
+void stellafr_state::allfred_anz_strobe()
+{
+	// Allfred W3's scanner at 000BC0 shifts two bytes per ANZ chain
+	// for each frame. Use FC3FAB to identify the frame in the scan cycle.
+	// The segment data itself comes from the two serial latches.
+	u8 const phase = m_sus_nvram[0x3faa / 2];
+	unsigned const index = ((phase & 0xf0) >> 3) | m_anz_bank;
+	m_allfred_scan[0][index] = m_anz1;
+	m_allfred_scan[1][index] = m_anz2;
+	if (index == 31)
+		update_allfred_display();
+}
+
+void stellafr_state::update_allfred_display()
+{
+	// W3's display routing table at 03B582 lists positions right to left.
+	// The alpha display is units 6, 5 and 4 in left-to-right order.
+	static constexpr u8 alpha[12][2] = {
+		{ 2, 0x80 }, { 2, 0x00 }, { 3, 0x80 },
+		{ 3, 0x00 }, { 4, 0x80 }, { 4, 0x00 }, { 5, 0x80 }, { 5, 0x00 }, { 6, 0x80 },
+		{ 6, 0x00 }, { 7, 0x80 }, { 7, 0x00 }
+	};
+	// From the Stella frontend's segment map, in MAME led16seg order.
+	// The unsplit top and bottom bars each drive both halves.
+	static constexpr u16 alpha_segment[16] = {
+		0x2000, 0x0100, 0x1000, 0x0800, 0x8000, 0x0200, 0x4000, 0,
+		0, 0x0400, 0x0080, 0x0040, 0x0030, 0x0008, 0x0004, 0x0003
+	};
+	for (unsigned digit = 0; digit < std::size(alpha); ++digit)
+	{
+		auto const [offset, block] = alpha[digit];
+		u16 segments = 0;
+		for (unsigned seg = 0; seg < 16; ++seg)
+			if (BIT(m_allfred_scan[1][block / 8 + seg], 7 - offset))
+				segments |= alpha_segment[seg];
+		m_alpha[digit] = segments;
+	}
+
+	// Numeric units 0, 1, 2, 3 and 7. The last two use ANZ2.
+	static constexpr u8 numeric_offset[] = { 5, 6, 7, 0, 1 };
+	static constexpr u8 numeric_block[] = { 0x80, 0x00, 0xc0, 0x40 };
+	for (unsigned unit = 0; unit < std::size(numeric_offset); ++unit)
+		for (unsigned digit = 0; digit < std::size(numeric_block); ++digit)
+		{
+			u8 segments = 0;
+			for (unsigned seg = 0; seg < 8; ++seg)
+				segments |= BIT(m_allfred_scan[unit >= 3][numeric_block[digit] / 8 + seg], 7 - numeric_offset[unit]) << seg;
+			m_numeric[unit][digit] = seg_remap(digit >> 1, segments);
+		}
 }
 
 void stellafr_state::mux_w(uint8_t data)
@@ -303,6 +367,7 @@ void stellafr_state::machine_start()
 	save_item(NAME(m_anz_cycle));
 	save_item(NAME(m_anz_prevpos));
 	save_item(NAME(m_seg));
+	save_item(NAME(m_allfred_scan));
 	save_item(NAME(m_disc_position));
 	save_item(NAME(m_disc_phase));
 	save_item(NAME(m_disc_sensors));
@@ -336,6 +401,9 @@ void stellafr_state::machine_reset()
 	m_button_shift = 0;
 	m_button2_shift = 0;
 	std::memset(m_seg, 0, sizeof(m_seg));
+	std::memset(m_allfred_scan, 0, sizeof(m_allfred_scan));
+	if (m_allfred_cabinet)
+		update_allfred_display();
 }
 
 static INPUT_PORTS_START( stellafr )
@@ -781,7 +849,7 @@ GAMEL(1997, ndiscow1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, R
 GAMEL(1997, nunran,   0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Nun Ran",               MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, optmsw1,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Optimus (W1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, vlogo   , 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Logo (W1)",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1998, allfred,  0,        allfred, allfred, stellafr_state, empty_init, ROT0, "Stella", "Allfred",                MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1998, allfred,  0,        allfred, allfred, stellafr_state, empty_init, ROT0, "Stella", "Allfred",                MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_allfred )
 GAMEL(1998, cstliiw1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Castello II (W1)",      MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, glksstrn, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    u8"Glücks-Stern",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, grnadaf1, grnadaw1, sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Granada (F1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )

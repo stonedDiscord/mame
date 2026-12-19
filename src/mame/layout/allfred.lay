@@ -1,0 +1,138 @@
+<?xml version="1.0"?>
+<!-- license:CC0-1.0 -->
+<mamelayout version="2">
+	<element name="panel">
+		<rect><color red="0.10" green="0.11" blue="0.13" /></rect>
+	</element>
+	<element name="display">
+		<rect><color red="0.02" green="0.02" blue="0.025" /></rect>
+	</element>
+	<element name="alpha" defstate="0">
+		<led16seg><color red="1.0" green="0.70" blue="0.23" /></led16seg>
+	</element>
+	<element name="numeric" defstate="0">
+		<led7seg><color red="1.0" green="0.26" blue="0.15" /></led7seg>
+	</element>
+	<element name="lamp" defstate="0">
+		<disk state="0"><color red="0.22" green="0.19" blue="0.12" /></disk>
+		<disk state="1"><color red="1.0" green="0.77" blue="0.30" /></disk>
+	</element>
+	<element name="credit"><text string="Guthaben" /></element>
+
+	<element name="start">
+		<rect><color red="0.14" green="0.34" blue="0.22" /></rect>
+		<text string="Start"><bounds x="0" y="0.22" width="1" height="0.56" /></text>
+	</element>
+	<element name="annahme">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Annahme"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="hold1">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Halten 1"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="hold2">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Halten 2"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="hold3">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Halten 3"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="risk">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Risiko"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="wsm">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Rück WSM"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="nachwin">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Nach WIN"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="wechsel">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Wechsel"><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+	<element name="return">
+		<rect><color red="0.21" green="0.25" blue="0.31" /></rect>
+		<text string="Rück o."><bounds x="0.06" y="0.24" width="0.88" height="0.52" /></text>
+	</element>
+
+	<group name="numeric_unit">
+		<bounds x="0" y="0" width="20" height="5" />
+		<repeat count="4">
+			<param name="digit" start="0" increment="1" />
+			<param name="x" start="0" increment="5" />
+			<element ref="numeric" name="numeric~unit~_~digit~">
+				<bounds x="~x~" y="0" width="4.3" height="5" />
+			</element>
+		</repeat>
+	</group>
+
+	<view name="Allfred">
+		<element ref="panel"><bounds x="0" y="0" width="140" height="68" /></element>
+		<element ref="display"><bounds x="5" y="4" width="130" height="18" /></element>
+		<repeat count="12">
+			<param name="digit" start="0" increment="1" />
+			<param name="x" start="9" increment="10.2" />
+			<element ref="alpha" name="alpha~digit~">
+				<bounds x="~x~" y="6" width="9.5" height="14" />
+			</element>
+		</repeat>
+
+		<element ref="credit"><bounds x="31" y="23" width="21" height="2.5" /></element>
+		<repeat count="5">
+			<param name="unit" start="0" increment="1" />
+			<param name="group_x" start="7" increment="25" />
+			<group ref="numeric_unit">
+				<bounds x="~group_x~" y="26" width="20" height="5" />
+			</group>
+		</repeat>
+
+		<element ref="annahme" inputtag="TZ3" inputmask="0x0001">
+			<bounds x="18" y="56" width="19" height="8" />
+		</element>
+		<element ref="hold1" inputtag="TZ3" inputmask="0x0002">
+			<bounds x="10" y="44" width="19" height="8" />
+		</element>
+		<element ref="hold2" inputtag="TZ3" inputmask="0x0004">
+			<bounds x="36" y="44" width="19" height="8" />
+		</element>
+		<element ref="hold3" inputtag="TZ3" inputmask="0x0008">
+			<bounds x="62" y="44" width="19" height="8" />
+		</element>
+		<element ref="risk" inputtag="TZ1" inputmask="0x0004">
+			<bounds x="43" y="56" width="19" height="8" />
+		</element>
+		<element ref="start" inputtag="TZ1" inputmask="0x0008">
+			<bounds x="68" y="56" width="19" height="8" />
+		</element>
+		<element ref="wsm" inputtag="TZ0" inputmask="0x0002">
+			<bounds x="10" y="33" width="19" height="8" />
+		</element>
+		<element ref="nachwin" inputtag="TZ1" inputmask="0x0001">
+			<bounds x="33" y="33" width="19" height="8" />
+		</element>
+		<element ref="wechsel" inputtag="TZ1" inputmask="0x0002">
+			<bounds x="56" y="33" width="19" height="8" />
+		</element>
+		<element ref="return" inputtag="TZ0" inputmask="0x0100">
+			<bounds x="79" y="33" width="19" height="8" />
+		</element>
+
+		<!-- Both lamp banks in decoder row / shift register column order. -->
+		<repeat count="16">
+			<param name="row" start="0" increment="1" />
+			<param name="y" start="34" increment="1.85" />
+			<repeat count="12">
+				<param name="column" start="0" increment="1" />
+				<param name="x" start="111" increment="1.85" />
+				<element ref="lamp" name="lamp~row~_~column~">
+					<bounds x="~x~" y="~y~" width="1.35" height="1.35" />
+				</element>
+			</repeat>
+		</repeat>
+	</view>
+</mamelayout>
