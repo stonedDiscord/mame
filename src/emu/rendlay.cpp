@@ -35,6 +35,7 @@
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <numbers>
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
@@ -1259,7 +1260,8 @@ layout_element::make_component_map const layout_element::s_make_component{
 	{ "led16seg",      &make_component<led16seg_component>      },
 	{ "led16segsc",    &make_component<led16segsc_component>    },
 	{ "rect",          &make_component<rect_component>          },
-	{ "disk",          &make_component<disk_component>          }
+	{ "disk",          &make_component<disk_component>          },
+	{ "discreel",      &make_component<discreel_component>      }
 };
 
 //-------------------------------------------------
@@ -3069,6 +3071,173 @@ private:
 };
 
 
+namespace {
+
+void premultiply_artwork(bitmap_argb32 &bitmap)
+{
+	for (int y = 0; y < bitmap.height(); ++y)
+		for (int x = 0; x < bitmap.width(); ++x)
+		{
+			rgb_t const pixel(bitmap.pix(y, x));
+			u32 const a = pixel.a();
+			bitmap.pix(y, x) = rgb_t(a, (pixel.r() * a + 127) / 255, (pixel.g() * a + 127) / 255, (pixel.b() * a + 127) / 255);
+		}
+}
+
+// Inverse-map destination pixels onto the unrotated, premultiplied artwork.
+void rotate_artwork(
+		bitmap_argb32 &dest, rectangle const &clip, bitmap_argb32 const &source,
+		double cx, double cy, double dx, double dy, double angle, render_color const &tint)
+{
+	double const cos_angle = std::cos(angle);
+	double const sin_angle = std::sin(angle);
+	double const source_cx = (source.width() - 1) * 0.5;
+	double const source_cy = (source.height() - 1) * 0.5;
+	double const px = (clip.left() - cx) * dx;
+	for (int y = clip.top(); y <= clip.bottom(); ++y)
+	{
+		double const py = (y - cy) * dy;
+		double sx = source_cx + px * cos_angle + py * sin_angle;
+		double sy = source_cy - px * sin_angle + py * cos_angle;
+		u32 *dst = &dest.pix(y);
+		for (int x = clip.left(); x <= clip.right(); ++x, sx += dx * cos_angle, sy -= dx * sin_angle)
+		{
+			if ((sx < 0.0) || (sy < 0.0) || (sx >= source.width() - 1) || (sy >= source.height() - 1))
+				continue;
+
+			int const ix = int(sx);
+			int const iy = int(sy);
+			rgb_t const pixel(rgbaint_t::bilinear_filter(
+					source.pix(iy, ix), source.pix(iy, ix + 1),
+					source.pix(iy + 1, ix), source.pix(iy + 1, ix + 1),
+					u8((sx - ix) * 256), u8((sy - iy) * 256)));
+			u32 const a = u32(pixel.a() * tint.a + 0.5F);
+			if (a)
+			{
+				float const weight = float(a * 65025) / pixel.a();
+				alpha_blend(dst[x], a,
+						u32(std::min(pixel.r(), pixel.a()) * tint.r * weight),
+						u32(std::min(pixel.g(), pixel.a()) * tint.g * weight),
+						u32(std::min(pixel.b(), pixel.a()) * tint.b * weight),
+						255 - a);
+			}
+		}
+	}
+}
+
+} // anonymous namespace
+
+
+// A stepper-driven disc with artwork supplied as ordinary layout components.
+class layout_element::discreel_component : public component
+{
+public:
+	discreel_component(environment &env, util::xml::data_node const &compnode)
+		: component(env, compnode)
+		, m_steps(env.get_attribute_int(compnode, "steps", 0))
+		, m_reverse(env.get_attribute_bool(compnode, "reverse", false))
+	{
+		if ((m_steps < 1) || (m_steps > 65536))
+			throw layout_syntax_error("discreel steps must be between 1 and 65536");
+
+		for (auto const *child = compnode.get_first_child(); child; child = child->get_next_sibling())
+		{
+			std::string_view const name(child->get_name());
+			if ((name == "bounds") || (name == "color"))
+				continue;
+
+			auto const factory = s_make_component.find(child->get_name());
+			if ((factory == s_make_component.end()) || (name == "discreel"))
+				throw layout_syntax_error(util::string_format("invalid discreel artwork component %s", child->get_name()));
+
+			auto artwork = factory->second(env, *child);
+			render_bounds const box = artwork->overall_bounds();
+			if ((box.x0 < 0.0F) || (box.y0 < 0.0F) || (box.x1 > 1.0F) || (box.y1 > 1.0F))
+				throw layout_syntax_error("discreel artwork must fit in the unit square");
+
+			int const angle = env.get_attribute_int(*child, "angle", 0) % 360;
+			render_bounds const draw_bounds = artwork->bounds(0);
+			if (angle && (draw_bounds.width() > 0) && (draw_bounds.height() > 0))
+				artwork->normalize_bounds(draw_bounds.x0, draw_bounds.y0, 1.0F / draw_bounds.width(), 1.0F / draw_bounds.height());
+			m_artwork.push_back({ std::move(artwork), draw_bounds, angle * (std::numbers::pi / 180) });
+		}
+		if (m_artwork.empty())
+			throw layout_syntax_error("discreel requires artwork components");
+	}
+
+	void preload(running_machine &machine) override
+	{
+		for (auto const &artwork : m_artwork)
+			artwork.drawing->preload(machine);
+	}
+
+protected:
+	int maxstate() const override { return m_steps - 1; }
+
+	void draw_aligned(running_machine &machine, bitmap_argb32 &dest, rectangle const &bounds, int state) override
+	{
+		int const size = std::max(bounds.width(), bounds.height());
+		if (m_face.width() != size + 2)
+		{
+			// Leave a transparent border for the bilinear filter at the edges.
+			m_face.allocate(size + 2, size + 2);
+			m_face.fill(0);
+			bitmap_argb32 face(m_face, rectangle(1, size, 1, size));
+			for (auto const &artwork : m_artwork)
+			{
+				if (artwork.drawing->stateval())
+					continue;
+
+				if (artwork.angle)
+					draw_rotated_component(machine, face, artwork);
+				else
+					artwork.drawing->draw(machine, face, 0);
+			}
+			premultiply_artwork(m_face);
+		}
+
+		double const angle = (m_reverse ? -2.0 : 2.0) * std::numbers::pi * (state % m_steps) / m_steps;
+		rotate_artwork(dest, bounds, m_face,
+				(bounds.left() + bounds.right()) * 0.5, (bounds.top() + bounds.bottom()) * 0.5,
+				double(size) / bounds.width(), double(size) / bounds.height(), angle, color(state));
+	}
+
+private:
+	struct face_component
+	{
+		component::ptr drawing;
+		render_bounds bounds;
+		double angle;
+	};
+
+	static void draw_rotated_component(running_machine &machine, bitmap_argb32 &face, face_component const &artwork)
+	{
+		int const width = std::lround(artwork.bounds.width() * face.width());
+		int const height = std::lround(artwork.bounds.height() * face.height());
+		if ((width <= 0) || (height <= 0))
+			return;
+
+		bitmap_argb32 source(width + 2, height + 2);
+		source.fill(0);
+		bitmap_argb32 interior(source, rectangle(1, width, 1, height));
+		artwork.drawing->draw(machine, interior, 0);
+		premultiply_artwork(source);
+
+		double const cx = (artwork.bounds.x0 + artwork.bounds.x1) * face.width() * 0.5 - 0.5;
+		double const cy = (artwork.bounds.y0 + artwork.bounds.y1) * face.height() * 0.5 - 0.5;
+		double const radius = std::hypot(width + 1, height + 1) * 0.5;
+		rectangle clip(std::floor(cx - radius), std::ceil(cx + radius), std::floor(cy - radius), std::ceil(cy + radius));
+		clip &= face.cliprect();
+		rotate_artwork(face, clip, source, cx, cy, 1.0, 1.0, artwork.angle, render_color{ 1.0F, 1.0F, 1.0F, 1.0F });
+	}
+
+	int const m_steps;
+	bool const m_reverse;
+	std::vector<face_component> m_artwork;
+	bitmap_argb32 m_face;
+};
+
+
 //-------------------------------------------------
 //  make_component - create component of given type
 //-------------------------------------------------
@@ -3186,7 +3355,7 @@ void layout_element::component::normalize_bounds(float xoffs, float yoffs, float
 std::pair<int, bool> layout_element::component::statewrap() const
 {
 	int result(0);
-	bool fold;
+	bool fold(false);
 	auto const adjustmask =
 			[&result, &fold] (int val, int mask)
 			{

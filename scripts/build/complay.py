@@ -296,6 +296,8 @@ class LayoutChecker(Minifyer):
                 self.handle_error('Element %s attribute state "%s" has bits set that are clear in attribute statemask "%s"' % (name, attrs['state'], attrs['statemask']))
         if 'image' == name:
             self.handlers.append((self.imageComponentStartHandler, self.imageComponentEndHandler))
+        elif 'discreel' == name:
+            self.handlers.append((self.discReelStartHandler, self.componentEndHandler))
         else:
             self.handlers.append((self.componentStartHandler, self.componentEndHandler))
         self.have_bounds.append({ })
@@ -466,6 +468,14 @@ class LayoutChecker(Minifyer):
             if (align is not None) and ((0 > align) or (2 < align)):
                 self.handle_error('Element simplecounter attribute align "%s" not in valid range 0-2' % (attrs['align'], ))
             self.check_component(name, attrs)
+        elif 'discreel' == name:
+            steps = self.check_int_attribute(name, attrs, 'steps', None)
+            if 'steps' not in attrs:
+                self.handle_error('Element discreel missing attribute steps')
+            elif (steps is not None) and not (1 <= steps <= 65536):
+                self.handle_error('Element discreel attribute steps must be between 1 and 65536')
+            self.check_bool_attribute(name, attrs, 'reverse', None)
+            self.check_component(name, attrs)
         elif 'image' == name:
             self.have_file = 'file' in attrs
             self.have_data = None
@@ -504,6 +514,16 @@ class LayoutChecker(Minifyer):
         self.have_bounds.pop()
         self.have_color.pop()
         self.handlers.pop()
+
+    def discReelStartHandler(self, name, attrs):
+        if name in ('bounds', 'color'):
+            self.componentStartHandler(name, attrs)
+        elif 'discreel' == name:
+            self.handle_error('Element discreel cannot contain another discreel')
+            self.ignored_depth = 1
+        else:
+            self.check_int_attribute(name, attrs, 'angle', None)
+            self.elementStartHandler(name, attrs)
 
     def imageComponentStartHandler(self, name, attrs):
         if 'data' == name:

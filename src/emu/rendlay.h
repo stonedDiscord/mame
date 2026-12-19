@@ -164,6 +164,7 @@ private:
 	class led14segsc_component;
 	class led16segsc_component;
 	class simplecounter_component;
+	class discreel_component;
 	class reel_component;
 
 	// a texture encapsulates a texture for a given element in a given state

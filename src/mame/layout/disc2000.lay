@@ -48,63 +48,6 @@ license:CC0-1.0
 		</led7seg>
 	</element>
 
-	<!-- The outer wheels are built from two independent single-row strips
-	     (top + bottom) so they can scroll in opposite directions, simulating
-	     the front/back of a rotating disc.  Each is 960 wide (12 cells of 80)
-	     by 100 tall and wraps seamlessly. -->
-	<!-- top row: sun, 40, 1,60, 40, sun, 40, 1,60, 40, sun, 40, 80, 40 -->
-	<element name="disc_reel_h_top">
-		<rect><bounds x="0" y="0" width="960" height="100" /><color red="0.05" green="0.05" blue="0.05" /></rect>
-		<disk><bounds x="15"  y="25" width="50" height="50" /><color red="1.0" green="0.85" blue="0.0" /></disk>
-		<text string="40"><bounds x="80"  y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="1,60"><bounds x="160" y="25" width="80" height="50" /><color red="0.0" green="1.0" blue="0.0" /></text>
-		<text string="40"><bounds x="240" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<disk><bounds x="335" y="25" width="50" height="50" /><color red="1.0" green="0.85" blue="0.0" /></disk>
-		<text string="40"><bounds x="400" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="1,60"><bounds x="480" y="25" width="80" height="50" /><color red="0.0" green="1.0" blue="0.0" /></text>
-		<text string="40"><bounds x="560" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<disk><bounds x="655" y="25" width="50" height="50" /><color red="1.0" green="0.85" blue="0.0" /></disk>
-		<text string="40"><bounds x="720" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="80"><bounds x="800" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="40"><bounds x="880" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-	</element>
-
-	<!-- bottom row: 30, 2,60, 30, DISC, 30, 60, 30, 1,30, 30, DISC, 30, 1,30 -->
-	<element name="disc_reel_h_bot">
-		<rect><bounds x="0" y="0" width="960" height="100" /><color red="0.05" green="0.05" blue="0.05" /></rect>
-		<text string="30"><bounds x="0"   y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="2,60"><bounds x="80"  y="25" width="80" height="50" /><color red="1.0" green="0.0" blue="0.0" /></text>
-		<text string="30"><bounds x="160" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="DISC"><bounds x="240" y="25" width="80" height="50" /><color red="1.0" green="0.0" blue="0.0" /></text>
-		<text string="30"><bounds x="320" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="60"><bounds x="400" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="30"><bounds x="480" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="1,30"><bounds x="560" y="25" width="80" height="50" /><color red="0.0" green="1.0" blue="0.0" /></text>
-		<text string="30"><bounds x="640" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="DISC"><bounds x="720" y="25" width="80" height="50" /><color red="1.0" green="0.0" blue="0.0" /></text>
-		<text string="30"><bounds x="800" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="1,30"><bounds x="880" y="25" width="80" height="50" /><color red="0.0" green="1.0" blue="1.0" /></text>
-	</element>
-
-	<!-- single-row horizontal strip for the middle wheel; same cell pitch as
-	     disc_reel_h so it matches the outer discs, but only one row tall.
-	     960 wide (12 cells of 80), 100 tall, wraps seamlessly. -->
-	<element name="disc_reel_h1">
-		<rect><bounds x="0" y="0" width="960" height="100" /><color red="0.05" green="0.05" blue="0.05" /></rect>
-		<disk><bounds x="15"  y="25" width="50" height="50" /><color red="1.0" green="0.85" blue="0.0" /></disk>
-		<text string="60"><bounds x="80"  y="25" width="80" height="50" /><color red="0.0" green="0.0" blue="1.0" /></text>
-		<text string="40"><bounds x="160" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="80"><bounds x="240" y="25" width="80" height="50" /><color red="1.0" green="0.0" blue="0.0" /></text>
-		<text string="40"><bounds x="320" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="2,60"><bounds x="400" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="1.0" /></text>
-		<text string="2000"><bounds x="480" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="60"><bounds x="560" y="25" width="80" height="50" /><color red="0.0" green="0.0" blue="1.0" /></text>
-		<text string="30"><bounds x="560" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-		<text string="1,30"><bounds x="720" y="25" width="80" height="50" /><color red="0.0" green="1.0" blue="0.0" /></text>
-		<text string="80"><bounds x="800" y="25" width="80" height="50" /><color red="1.0" green="0.0" blue="0.0" /></text>
-		<text string="40"><bounds x="880" y="25" width="80" height="50" /><color red="1.0" green="1.0" blue="0.0" /></text>
-	</element>
-
 	<element name="ladder" defstate="0">
 		<rect state="1">
 			<color red="1.0" green="1.0" blue="1.0" />
@@ -121,6 +64,72 @@ license:CC0-1.0
 		<rect state="0">
 			<color red="0.5" green="0.0" blue="0.0" />
 		</rect>
+	</element>
+
+	<element name="disc_face">
+		<disk><bounds x="0" y="0" width="100" height="100" /><color red="0.28" green="0.09" blue="0.12" /></disk>
+		<disk><bounds x="2" y="2" width="96" height="96" /><color red="0.92" green="0.86" blue="0.70" /></disk>
+		<disk><bounds x="4" y="4" width="92" height="92" /><color red="0.75" green="0.64" blue="0.46" /></disk>
+		<disk><bounds x="5" y="5" width="90" height="90" /><color red="0.95" green="0.88" blue="0.71" /></disk>
+		<disk><bounds x="26" y="26" width="48" height="48" /><color red="0.81" green="0.73" blue="0.54" /></disk>
+		<disk><bounds x="27" y="27" width="46" height="46" /><color red="0.89" green="0.83" blue="0.66" /></disk>
+		<disk><bounds x="35" y="35" width="30" height="30" /><color red="0.76" green="0.69" blue="0.52" /></disk>
+		<disk><bounds x="36" y="36" width="28" height="28" /><color red="0.95" green="0.91" blue="0.76" /></disk>
+	</element>
+
+	<!-- Approximate symbol placement on the printed disc faces. -->
+	<element name="disc_side_reel" defstate="0">
+		<discreel steps="96" reverse="yes">
+			<disk><bounds x="0.2675" y="0.1248" width="0.075" height="0.075" /><color red="0.91" green="0.62" blue="0.08" /></disk>
+			<text string="40"><bounds x="0.4200" y="0.0650" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<text string="1,60" angle="30"><bounds x="0.6150" y="0.1173" width="0.16" height="0.09" /><color red="0.18" green="0.39" blue="0.17" /></text>
+			<text string="40" angle="60"><bounds x="0.7577" y="0.2600" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<disk><bounds x="0.8525" y="0.4625" width="0.075" height="0.075" /><color red="0.91" green="0.62" blue="0.08" /></disk>
+			<text string="40" angle="120"><bounds x="0.7577" y="0.6500" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<text string="1,60" angle="150"><bounds x="0.6150" y="0.7927" width="0.16" height="0.09" /><color red="0.18" green="0.39" blue="0.17" /></text>
+			<text string="40" angle="180"><bounds x="0.4200" y="0.8450" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<disk><bounds x="0.2675" y="0.8002" width="0.075" height="0.075" /><color red="0.91" green="0.62" blue="0.08" /></disk>
+			<text string="40" angle="240"><bounds x="0.0823" y="0.6500" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<text string="80" angle="270"><bounds x="0.0300" y="0.4550" width="0.16" height="0.09" /><color red="0.16" green="0.35" blue="0.47" /></text>
+			<text string="40" angle="300"><bounds x="0.0823" y="0.2600" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<text string="30" angle="180"><bounds x="0.4200" y="0.7350" width="0.16" height="0.09" /><color red="0.65" green="0.15" blue="0.13" /></text>
+			<text string="2,60" angle="210"><bounds x="0.2800" y="0.6975" width="0.16" height="0.09" /><color red="0.37" green="0.14" blue="0.18" /></text>
+			<text string="30" angle="240"><bounds x="0.1775" y="0.5950" width="0.16" height="0.09" /><color red="0.65" green="0.15" blue="0.13" /></text>
+			<text string="DISC" angle="270"><bounds x="0.1400" y="0.4550" width="0.16" height="0.09" /><color red="0.48" green="0.13" blue="0.17" /></text>
+			<text string="30" angle="300"><bounds x="0.1775" y="0.3150" width="0.16" height="0.09" /><color red="0.65" green="0.15" blue="0.13" /></text>
+			<text string="60" angle="330"><bounds x="0.2800" y="0.2125" width="0.16" height="0.09" /><color red="0.13" green="0.42" blue="0.45" /></text>
+			<text string="30"><bounds x="0.4200" y="0.1750" width="0.16" height="0.09" /><color red="0.65" green="0.15" blue="0.13" /></text>
+			<text string="1,30" angle="30"><bounds x="0.5600" y="0.2125" width="0.16" height="0.09" /><color red="0.18" green="0.39" blue="0.17" /></text>
+			<text string="30" angle="60"><bounds x="0.6625" y="0.3150" width="0.16" height="0.09" /><color red="0.65" green="0.15" blue="0.13" /></text>
+			<text string="DISC" angle="90"><bounds x="0.7000" y="0.4550" width="0.16" height="0.09" /><color red="0.48" green="0.13" blue="0.17" /></text>
+			<text string="30" angle="120"><bounds x="0.6625" y="0.5950" width="0.16" height="0.09" /><color red="0.65" green="0.15" blue="0.13" /></text>
+			<text string="1,30" angle="150"><bounds x="0.5600" y="0.6975" width="0.16" height="0.09" /><color red="0.18" green="0.39" blue="0.17" /></text>
+		</discreel>
+	</element>
+
+	<element name="disc_centre_reel" defstate="0">
+		<discreel steps="96" reverse="yes">
+			<disk><bounds x="0.2675" y="0.1248" width="0.075" height="0.075" /><color red="0.91" green="0.62" blue="0.08" /></disk>
+			<text string="60"><bounds x="0.4200" y="0.0650" width="0.16" height="0.09" /><color red="0.13" green="0.42" blue="0.45" /></text>
+			<text string="40" angle="30"><bounds x="0.6150" y="0.1173" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<text string="80" angle="60"><bounds x="0.7577" y="0.2600" width="0.16" height="0.09" /><color red="0.16" green="0.35" blue="0.47" /></text>
+			<text string="40" angle="90"><bounds x="0.8100" y="0.4550" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+			<text string="2,60" angle="120"><bounds x="0.7577" y="0.6500" width="0.16" height="0.09" /><color red="0.37" green="0.14" blue="0.18" /></text>
+			<text string="2000" angle="150"><bounds x="0.6150" y="0.7927" width="0.16" height="0.09" /><color red="0.53" green="0.28" blue="0.08" /></text>
+			<text string="60" angle="180"><bounds x="0.4200" y="0.8450" width="0.16" height="0.09" /><color red="0.13" green="0.42" blue="0.45" /></text>
+			<text string="30" angle="210"><bounds x="0.2250" y="0.7927" width="0.16" height="0.09" /><color red="0.65" green="0.15" blue="0.13" /></text>
+			<text string="1,30" angle="240"><bounds x="0.0823" y="0.6500" width="0.16" height="0.09" /><color red="0.18" green="0.39" blue="0.17" /></text>
+			<text string="80" angle="270"><bounds x="0.0300" y="0.4550" width="0.16" height="0.09" /><color red="0.16" green="0.35" blue="0.47" /></text>
+			<text string="40" angle="300"><bounds x="0.0823" y="0.2600" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
+		</discreel>
+	</element>
+
+	<element name="disc_window">
+		<rect><bounds x="0" y="0" width="100" height="3" /><color red="0.25" green="0.13" blue="0.14" /></rect>
+		<rect><bounds x="0" y="47" width="100" height="3" /><color red="0.25" green="0.13" blue="0.14" /></rect>
+		<rect><bounds x="0" y="3" width="3" height="44" /><color red="0.25" green="0.13" blue="0.14" /></rect>
+		<rect><bounds x="97" y="3" width="3" height="44" /><color red="0.25" green="0.13" blue="0.14" /></rect>
+		<rect><bounds x="3" y="3" width="94" height="44" /><color red="1" green="0.96" blue="0.72" alpha="0.18" /></rect>
 	</element>
 
 	<view name="Internal Layout">
@@ -429,33 +438,18 @@ license:CC0-1.0
 			<bounds x="395" y="480" width="35" height="35" />
 		</element>
 
-		<!-- three spinning wheels, scrolled by the stepper motor outputs;
-		     each reel only animates while its motor is turning -->
-		<!-- left wheel: top row forward, bottom row reversed (min/max swapped) -->
-		<element ref="disc_reel_h_top">
-			<bounds x="122" y="150" width="76" height="60" />
-			<xscroll name="motor0:scroll" size="0.132" wrap="yes" min="0" max="65535" />
-		</element>
-		<element ref="disc_reel_h_bot">
-			<bounds x="122" y="210" width="76" height="60" />
-			<xscroll name="motor0:scroll" size="0.132" wrap="yes" min="65535" max="0" />
-		</element>
+		<!-- The centre wheel sits behind the two outer wheels. -->
+		<element ref="disc_face"><bounds x="175" y="177" width="130" height="130" /></element>
+		<element name="motor2:pos" ref="disc_centre_reel"><bounds x="175" y="177" width="130" height="130" /></element>
+		<element ref="disc_face"><bounds x="95" y="139" width="130" height="130" /></element>
+		<element name="motor0:pos" ref="disc_side_reel"><bounds x="95" y="139" width="130" height="130" /></element>
+		<element ref="disc_face"><bounds x="255" y="139" width="130" height="130" /></element>
+		<element name="motor1:pos" ref="disc_side_reel"><bounds x="255" y="139" width="130" height="130" /></element>
 
-		<!-- right wheel: top row forward, bottom row reversed -->
-		<element ref="disc_reel_h_top">
-			<bounds x="282" y="150" width="76" height="60" />
-			<xscroll name="motor1:scroll" size="0.132" wrap="yes" min="0" max="65535" />
-		</element>
-		<element ref="disc_reel_h_bot">
-			<bounds x="282" y="210" width="76" height="60" />
-			<xscroll name="motor1:scroll" size="0.132" wrap="yes" min="65535" max="0" />
-		</element>
-
-		<element ref="disc_reel_h1">
-			<bounds x="202" y="180" width="76" height="60" />
-			<xscroll name="motor2:scroll" size="0.132" wrap="yes" min="0" max="65535" />
-		</element>
-
-
+		<element ref="disc_window"><bounds x="135" y="147" width="50" height="25" /></element>
+		<element ref="disc_window"><bounds x="135" y="228" width="50" height="25" /></element>
+		<element ref="disc_window"><bounds x="295" y="147" width="50" height="25" /></element>
+		<element ref="disc_window"><bounds x="295" y="228" width="50" height="25" /></element>
+		<element ref="disc_window"><bounds x="215" y="179" width="50" height="25" /></element>
 	</view>
 </mamelayout>

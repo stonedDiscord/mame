@@ -483,6 +483,24 @@ rect
     Draws a uniform colour rectangle filling its bounds.
 disk
     Draws a uniform colour ellipse fitted to its bounds.
+discreel
+    Draws rotating artwork for a circular reel.  The required ``steps``
+    attribute sets the number of positions per revolution (1 to 65536).
+    Element state zero selects the artwork's original orientation.  Each
+    successive state turns the artwork clockwise by one step, or
+    anticlockwise if ``reverse="yes"``.  Bind the element to a motor position
+    output that ranges from zero to one less than the number of steps.
+
+    Supply the face artwork as child components, such as ``disk``, ``text``
+    or ``image``.  The child components are drawn in state zero in a unit
+    square and rotate together about its centre at (0.5, 0.5).  The optional
+    ``angle`` attribute on an artwork child rotates it clockwise by an integer
+    number of degrees about the centre of its own bounds before the reel
+    turns.  Use
+    transparent corners for a circular outline and place fixed parts, such
+    as reading windows, in separate components.  Direct ``bounds`` and
+    ``color`` children position and tint the whole reel.  Use square
+    destination bounds to display the reel as a circle.
 image
     Draws an image loaded from a PNG, JPEG, Windows DIB (BMP) or SVG file.  The
     name of the file to load (including the file name extension) is supplied
