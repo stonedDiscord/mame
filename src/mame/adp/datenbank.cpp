@@ -63,6 +63,7 @@ Patent: DE10142537A1
 #include "screen.h"
 
 #include "stellafr.lh"
+#include "jackj183.lh"
 
 //#define VERBOSE 1
 #include "logmacro.h"
@@ -92,6 +93,7 @@ public:
 
 	void db512(machine_config &config);
 	void db512_sound(machine_config &config);
+	void jackpot(machine_config &config);
 	void funland(machine_config &config);
 
 protected:
@@ -137,6 +139,7 @@ private:
 
 	uint8_t mux_r();
 	void anz_strobe(uint8_t data);
+	void jackpot_anz_strobe(uint8_t data);
 	void update_digits();
 	void mux_w(uint8_t data);
 	void mux2_w(uint8_t data);
@@ -174,6 +177,34 @@ void datenbank_state::anz_strobe(uint8_t data)
 
 	m_anz_bank ^= 1;
 	update_digits();
+}
+
+void datenbank_state::jackpot_anz_strobe(uint8_t data)
+{
+	// The J1.83 scanner at 001516 sends two ANZ1 bytes per row. The
+	// first byte on MUX1 selects the row (ROM table at 0133E4).
+	unsigned const select = BIT(m_out_mux1, m_anz_bank ? 12 : 4, 4);
+	unsigned const half = m_anz_bank;
+	m_anz_bank ^= 1;
+	if (select != 0 && select < 9)
+		return;
+	unsigned const row = select ? 15 - select : 7;
+
+	// Display 7's offsets at 03CF1C, in left-to-right order. The
+	// writer at 006E04 puts each active-low font bit eight clocks apart.
+	static constexpr uint8_t offsets[] = { 0x47, 0x07, 0x46, 0x43, 0x03, 0x42 };
+	for (unsigned digit = 0; digit < std::size(offsets); ++digit)
+	{
+		uint8_t &glyph = m_segments[0][digit];
+		for (unsigned bit = 0; bit < 7; ++bit)
+		{
+			unsigned const slot = offsets[digit] + 8 * bit;
+			if ((slot >> 3) == (2 * row + half))
+				glyph = (glyph & ~(1 << bit)) | (!BIT(data, 7 - (slot & 7)) << bit);
+		}
+		if (row == 7 && half)
+			m_anzdigit[digit][0] = bitswap<7>(glyph, 3, 6, 5, 4, 1, 0, 2);
+	}
 }
 
 void datenbank_state::update_digits()
@@ -462,6 +493,12 @@ void datenbank_state::db512_sound(machine_config &config)
 	ADP_SOUNDKARTE(config, m_soundkarte);
 	config.set_maximum_quantum(attotime::from_nsec(250));
 	m_steuereinheit->duart_output_callback().append(m_soundkarte, FUNC(adp_soundkarte_device::duart_output_w));
+}
+
+void datenbank_state::jackpot(machine_config &config)
+{
+	db512_sound(config);
+	m_steuereinheit->serienplan_callback(0).set(FUNC(datenbank_state::jackpot_anz_strobe));
 }
 
 void datenbank_state::funland(machine_config &config)
@@ -1911,7 +1948,7 @@ GAMEL( 1999, bravoh1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Meg
 GAMEL( 1999, brisant,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Brisant",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, olympec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Olymp 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, bungeec2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Bungee EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2000, jackj183,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot C J1.83", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2000, jackj183,  0, jackpot, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot C J1.83", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_jackj183 )
 GAMEL( 2000, jackpj11,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot SL. J1.1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, jokerec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, saphiec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Saphir Euro EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )

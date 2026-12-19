@@ -1,0 +1,72 @@
+<?xml version="1.0"?>
+<!-- license:CC0-1.0 -->
+<mamelayout version="2">
+ <element name="panel"><rect><color red="0.01" green="0.13" blue="0.27" /></rect></element>
+ <element name="window"><rect><color red="0.25" green="0.01" blue="0.02" /></rect></element>
+ <element name="black"><rect><color red="0.02" green="0.02" blue="0.02" /></rect></element>
+ <element name="title"><text string="MERKUR JACKPOT"><color red="1" green="0.72" blue="0.1" /></text></element>
+ <element name="digit" defstate="0"><led7seg><color red="1" green="0.25" blue="0.1" /></led7seg></element>
+ <element name="lamp" defstate="0"><disk state="0"><color red="0.3" green="0.3" blue="0.28" /></disk><disk state="1"><color red="1" green="0.9" blue="0.55" /></disk></element>
+ <element name="reel"><rect><color red="0.03" green="0.04" blue="0.03" /></rect><text string="SUN  /  LADYBUG  /  CLOVER"><color red="0.8" green="0.75" blue="0.4" /></text></element>
+ <view name="Jackpot panel (provisional outputs)">
+  <bounds x="0" y="0" width="300" height="100" />
+  <element ref="panel"><bounds x="0" y="0" width="300" height="100" /></element>
+  <element ref="title"><bounds x="65" y="14" width="180" height="22" /></element>
+  <element ref="window"><bounds x="70" y="48" width="145" height="30" /></element>
+  <!-- Border lamp connections are provisional. -->
+  <repeat count="6"><param name="n" start="0" increment="1" /><param name="x" start="75" increment="23" />
+   <element name="anzdigit~n~_0" ref="digit"><bounds x="~x~" y="51" width="18" height="24" /></element>
+  </repeat>
+  <element ref="black"><bounds x="223" y="45" width="53" height="37" /></element>
+  <!-- Static placeholders: the driver does not yet expose reel positions. -->
+  <repeat count="3"><param name="x" start="225" increment="17" />
+   <element ref="reel"><bounds x="~x~" y="48" width="15" height="31" /></element>
+  </repeat>
+  <element name="lamp0_0" ref="lamp"><bounds x="15.0" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_1" ref="lamp"><bounds x="30.8" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_2" ref="lamp"><bounds x="46.6" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_3" ref="lamp"><bounds x="62.4" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_4" ref="lamp"><bounds x="78.2" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_5" ref="lamp"><bounds x="94.0" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_6" ref="lamp"><bounds x="109.8" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_7" ref="lamp"><bounds x="125.6" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_8" ref="lamp"><bounds x="141.4" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_9" ref="lamp"><bounds x="157.2" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_10" ref="lamp"><bounds x="173.0" y="3.0" width="5" height="5" /></element>
+  <element name="lamp0_11" ref="lamp"><bounds x="188.8" y="3.0" width="5" height="5" /></element>
+  <element name="lamp1_0" ref="lamp"><bounds x="204.6" y="3.0" width="5" height="5" /></element>
+  <element name="lamp1_1" ref="lamp"><bounds x="220.4" y="3.0" width="5" height="5" /></element>
+  <element name="lamp1_2" ref="lamp"><bounds x="236.2" y="3.0" width="5" height="5" /></element>
+  <element name="lamp1_3" ref="lamp"><bounds x="252.0" y="3.0" width="5" height="5" /></element>
+  <element name="lamp1_4" ref="lamp"><bounds x="267.8" y="3.0" width="5" height="5" /></element>
+  <element name="lamp1_5" ref="lamp"><bounds x="283.6" y="3.0" width="5" height="5" /></element>
+  <element name="lamp1_6" ref="lamp"><bounds x="15.0" y="92.0" width="5" height="5" /></element>
+  <element name="lamp1_7" ref="lamp"><bounds x="30.8" y="92.0" width="5" height="5" /></element>
+  <element name="lamp1_8" ref="lamp"><bounds x="46.6" y="92.0" width="5" height="5" /></element>
+  <element name="lamp1_9" ref="lamp"><bounds x="62.4" y="92.0" width="5" height="5" /></element>
+  <element name="lamp1_10" ref="lamp"><bounds x="78.2" y="92.0" width="5" height="5" /></element>
+  <element name="lamp1_11" ref="lamp"><bounds x="94.0" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_0" ref="lamp"><bounds x="109.8" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_1" ref="lamp"><bounds x="125.6" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_2" ref="lamp"><bounds x="141.4" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_3" ref="lamp"><bounds x="157.2" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_4" ref="lamp"><bounds x="173.0" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_5" ref="lamp"><bounds x="188.8" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_6" ref="lamp"><bounds x="204.6" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_7" ref="lamp"><bounds x="220.4" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_8" ref="lamp"><bounds x="236.2" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_9" ref="lamp"><bounds x="252.0" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_10" ref="lamp"><bounds x="267.8" y="92.0" width="5" height="5" /></element>
+  <element name="lamp2_11" ref="lamp"><bounds x="283.6" y="92.0" width="5" height="5" /></element>
+  <element name="lamp3_0" ref="lamp"><bounds x="3.0" y="14.0" width="5" height="5" /></element>
+  <element name="lamp3_1" ref="lamp"><bounds x="3.0" y="31.0" width="5" height="5" /></element>
+  <element name="lamp3_2" ref="lamp"><bounds x="3.0" y="48.0" width="5" height="5" /></element>
+  <element name="lamp3_3" ref="lamp"><bounds x="3.0" y="65.0" width="5" height="5" /></element>
+  <element name="lamp3_4" ref="lamp"><bounds x="3.0" y="82.0" width="5" height="5" /></element>
+  <element name="lamp3_5" ref="lamp"><bounds x="292.0" y="14.0" width="5" height="5" /></element>
+  <element name="lamp3_6" ref="lamp"><bounds x="292.0" y="31.0" width="5" height="5" /></element>
+  <element name="lamp3_7" ref="lamp"><bounds x="292.0" y="48.0" width="5" height="5" /></element>
+  <element name="lamp3_8" ref="lamp"><bounds x="292.0" y="65.0" width="5" height="5" /></element>
+  <element name="lamp3_9" ref="lamp"><bounds x="292.0" y="82.0" width="5" height="5" /></element>
+ </view>
+</mamelayout>
