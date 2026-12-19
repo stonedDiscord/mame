@@ -55,6 +55,71 @@ Opening the door puts the machine into service mode where the keys on the servic
 
 namespace {
 
+class stella_payout_device : public device_t
+{
+public:
+	stella_payout_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock = 0);
+
+	uint8_t eject_w(uint8_t data);
+	uint8_t barriers() const { return m_barriers; }
+
+protected:
+	void device_start() override ATTR_COLD;
+	void device_reset() override ATTR_COLD;
+
+private:
+	TIMER_CALLBACK_MEMBER(coin_travel);
+
+	emu_timer *m_timer[4];
+	uint8_t m_ejectors = 0;
+	uint8_t m_barriers = 0;
+};
+
+DEFINE_DEVICE_TYPE_PRIVATE(STELLA_PAYOUT, stella_payout_device, stella_payout_device, "stella_payout", "Stella coin payout unit")
+
+stella_payout_device::stella_payout_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock) :
+	device_t(mconfig, STELLA_PAYOUT, tag, owner, clock)
+{
+}
+
+void stella_payout_device::device_start()
+{
+	for (auto &timer : m_timer)
+		timer = timer_alloc(FUNC(stella_payout_device::coin_travel), this);
+
+	save_item(NAME(m_ejectors));
+	save_item(NAME(m_barriers));
+}
+
+void stella_payout_device::device_reset()
+{
+	for (auto *timer : m_timer)
+		timer->enable(false);
+
+	m_ejectors = 0;
+	m_barriers = 0;
+}
+
+uint8_t stella_payout_device::eject_w(uint8_t data)
+{
+	// A high AW latch bit turns on the transistor that pulls the ejector pin low.
+	const uint8_t rising = (data & 0x0f) & ~m_ejectors;
+	m_ejectors = data & 0x0f;
+	for (unsigned channel = 0; channel < std::size(m_timer); ++channel)
+		if (BIT(rising, channel) && !m_timer[channel]->enabled())
+			m_timer[channel]->adjust(attotime::from_msec(40), channel);
+
+	return rising;
+}
+
+TIMER_CALLBACK_MEMBER(stella_payout_device::coin_travel)
+{
+	const uint8_t mask = 1 << param;
+	m_barriers ^= mask;
+	if (m_barriers & mask)
+		m_timer[param]->adjust(attotime::from_msec(40), param);
+}
+
 class stella8085_state : public driver_device
 {
 public:
@@ -64,6 +129,7 @@ public:
 		m_uart(*this, "muart"),
 		m_rs232(*this, "rs232"),
 		m_kdc(*this, "kdc"),
+		m_payout(*this, "payout"),
 		m_motor(*this, "motor%u", 0U),
 		m_tz(*this, "TZ%u", 0U),
 		m_dsw(*this, "DSW"),
@@ -77,6 +143,10 @@ public:
 	void doppelpot(machine_config &config) ATTR_COLD;
 	void excellent(machine_config &config) ATTR_COLD;
 	DECLARE_INPUT_CHANGED_MEMBER(dip_changed);
+	ioport_value coin_lig_r() const;
+	ioport_value coin_lia_r() const;
+	ioport_value disc2000_lig_r() const;
+	ioport_value disc2000_lia_r() const;
 
 protected:
 	void machine_start() override ATTR_COLD;
@@ -96,15 +166,9 @@ private:
 	uint8_t m_coin_lim = 0;       // LIM denomination bit for the coin being inserted
 	// Physical RL levels: lines idle HIGH, a coin/eject pulses them LOW (the i8279
 	// inverts for the firmware). These hold which line is currently pulled low.
-	uint8_t m_coin_lim_out = 0;   // LIM bit (TZ1 0-3) currently pulsed low (0 = none)
-	uint8_t m_coin_lig = 0;       // LIG (TZ1 bit7): 1 = pulsed low, 0 = idle high
 	uint8_t m_coin_keys = 0;      // previous IPT_COIN key state, for edge detection
 
-	uint8_t m_lia_out = 0;        // LIA bits (TZ2 0-3) currently blocked low (0 = none, all high)
-	uint8_t m_aw_state = 0x0f;    // previous AW1-4 state for edge detection (idle high)
 	bool m_short_test = true;     // coin-barrier self-test state, controlled by port A D6
-	uint8_t m_lia_seq = 0;        // LIA block sequence step
-	uint8_t m_lia_bit = 0;        // LIA bits (channels) whose ejected coin is in transit
 
 	uint16_t m_count[3] = { 0, 0, 0 };  // G/M/S up-down counter values (excellent layout)
 	uint8_t m_io71_last = 0;            // previous io71 value, for counter coil edge detection
@@ -117,6 +181,7 @@ private:
 	required_device<i8256_device> m_uart;
 	required_device<rs232_port_device> m_rs232;
 	required_device<i8279_device> m_kdc;
+	required_device<stella_payout_device> m_payout;
 	optional_device_array<stepper_device, 5> m_motor;
 	required_ioport_array<8> m_tz;
 	required_ioport m_dsw;
@@ -126,7 +191,6 @@ private:
 	required_device<beep_device> m_beep;
 	emu_timer *m_sound_timer;
 	emu_timer *m_coin_timer;
-	emu_timer *m_lia_timer;
 	emu_timer *m_rst55_timer;     // 556+4040+4051 chain -> CD4013 -> RST5.5 note-advance clock
 	emu_timer *m_rst55_ack_timer;  // compatibility timing for boards without verified latch wiring
 	bool m_rst55_latched = false;
@@ -152,7 +216,6 @@ private:
 
 	// coin acceptor
 	TIMER_CALLBACK_MEMBER(coin_seq_tick);
-	TIMER_CALLBACK_MEMBER(lia_tick);
 
 	// I8279 Interface
 	uint8_t kbd_rl_r();
@@ -185,7 +248,6 @@ void stella8085_state::machine_start()
 {
 	m_sound_timer = timer_alloc(FUNC(stella8085_state::sound_stop), this);
 	m_coin_timer = timer_alloc(FUNC(stella8085_state::coin_seq_tick), this);
-	m_lia_timer = timer_alloc(FUNC(stella8085_state::lia_tick), this);
 	m_rst55_timer = timer_alloc(FUNC(stella8085_state::rst55_tick), this);
 	m_rst55_ack_timer = timer_alloc(FUNC(stella8085_state::rst55_ack_tick), this);
 
@@ -197,14 +259,8 @@ void stella8085_state::machine_start()
 	save_item(NAME(m_optic));
 	save_item(NAME(m_coin_seq));
 	save_item(NAME(m_coin_lim));
-	save_item(NAME(m_coin_lim_out));
-	save_item(NAME(m_coin_lig));
 	save_item(NAME(m_coin_keys));
-	save_item(NAME(m_lia_out));
-	save_item(NAME(m_aw_state));
 	save_item(NAME(m_short_test));
-	save_item(NAME(m_lia_seq));
-	save_item(NAME(m_lia_bit));
 	save_item(NAME(m_count));
 	save_item(NAME(m_io71_last));
 	save_item(NAME(m_counter_phase));
@@ -218,8 +274,6 @@ void stella8085_state::machine_reset()
 	m_short_test = true; // D6 starts low with the acceptor ground disconnected
 	m_coin_timer->adjust(attotime::never);
 	m_coin_seq = 0;
-	m_coin_lim_out = 0;
-	m_coin_lig = 0;
 	machine().bookkeeping().coin_lockout_global_w(true);
 	m_snd_chan = 0;
 	m_sound_timer->adjust(attotime::never);
@@ -408,8 +462,7 @@ uint8_t stella8085_state::kbd_rl_r()
 	}
 
 	// Row 1 = coin acceptor (LIM1-4 bits 0-3, LIG bit 7). IPT_COIN keys only trigger
-	// the sequencer; the line levels are replayed (see coin_seq_tick). Lines idle HIGH;
-	// a coin pulls one LIM line and the common LIG barrier LOW.
+	// the sequencer; the line levels are replayed by coin_seq_tick.
 	if (row == 1)
 	{
 		// The host coin inputs use active-high press detection. The sequencer
@@ -426,21 +479,36 @@ uint8_t stella8085_state::kbd_rl_r()
 			m_coin_seq = 1;
 			m_coin_timer->adjust(attotime::zero);
 		}
-		// bits 4-6 (NC, MK) idle high; bit7 = LIG (common coin barrier) pulses low.
-		data = 0x70 | (0x0f & ~m_coin_lim_out) | (m_coin_lig ? 0x00 : 0x80);
-	}
-	else if (row == 2)
-	{
-		// LiA is the lower coin-entry barrier (Disc 3000 manual, pp. 29 and 56).
-		// With the acceptor powered, the four tube and overflow returns idle low.
-		if (m_short_test)
-			return 0xff;
 
-		const uint8_t lower = m_coin_seq == 3 ? m_coin_lim : 0;
-		return 0x0f & ~(m_lia_out | lower);
+		const uint8_t upper = m_coin_seq == 2 ? m_coin_lim : 0;
+		data = (data & 0x80) | 0x70 | (0x0f & ~upper);
 	}
 
 	return data;
+}
+
+ioport_value stella8085_state::coin_lig_r() const
+{
+	return m_short_test || m_coin_seq < 2;
+}
+
+ioport_value stella8085_state::coin_lia_r() const
+{
+	// LiA is the lower coin-entry barrier (Disc 3000 manual, pp. 29 and 56).
+	// With the acceptor powered, the four tube and overflow returns idle low.
+	const uint8_t lower = m_coin_seq == 3 ? m_coin_lim : 0;
+	return m_short_test ? 0xff : (0x0f & ~(m_payout->barriers() | lower));
+}
+
+ioport_value stella8085_state::disc2000_lig_r() const
+{
+	return m_short_test || m_coin_seq >= 3;
+}
+
+ioport_value stella8085_state::disc2000_lia_r() const
+{
+	// The Disc 2000 firmware treats LiA as payout feedback (0x4934-0x4967).
+	return m_short_test ? 0xef : m_payout->barriers();
 }
 
 TIMER_CALLBACK_MEMBER(stella8085_state::coin_seq_tick)
@@ -449,13 +517,10 @@ TIMER_CALLBACK_MEMBER(stella8085_state::coin_seq_tick)
 	switch (m_coin_seq)
 	{
 	case 1: // coin passing the upper denomination barrier
-		m_coin_lim_out = m_coin_lim;
-		m_coin_lig = 1;
 		m_coin_seq = 2;
 		m_coin_timer->adjust(attotime::from_msec(40));
 		break;
 	case 2: // coin reaches the lower denomination barrier
-		m_coin_lim_out = 0;
 		m_coin_seq = 3;
 		m_coin_timer->adjust(attotime::from_msec(60));
 		break;
@@ -464,26 +529,7 @@ TIMER_CALLBACK_MEMBER(stella8085_state::coin_seq_tick)
 		m_coin_timer->adjust(attotime::from_msec(20));
 		break;
 	default: // coin has fully passed - back to idle (all lines high)
-		m_coin_lim_out = 0;
-		m_coin_lig = 0;
 		m_coin_seq = 0;
-		break;
-	}
-}
-
-TIMER_CALLBACK_MEMBER(stella8085_state::lia_tick)
-{
-	switch (m_lia_seq)
-	{
-	case 1: // coin now passing the barrier(s): pull the ejected channels' LIA low
-		m_lia_out = m_lia_bit;
-		m_lia_seq = 2;
-		m_lia_timer->adjust(attotime::from_msec(40)); // time for the coin to clear into the tray
-		break;
-	default: // coin has landed in the tray: barriers back to idle (all high)
-		m_lia_out = 0;
-		m_lia_bit = 0;
-		m_lia_seq = 0;
 		break;
 	}
 }
@@ -560,11 +606,7 @@ void stella8085_state::io9w(uint8_t data)
 
 void stella8085_state::io70(uint8_t data)
 {
-	// AW1-4 (the coin-eject outputs) idle HIGH and are pulled LOW to eject a coin,
-	// so an eject is a falling edge (high->low) on a line.
-	const uint8_t aw = data & 0x0f;
-	const uint8_t ejected = m_aw_state & ~aw; // lines that just went high->low
-	m_aw_state = aw;
+	const uint8_t ejected = m_payout->eject_w(data);
 
 	const bool AW1 = BIT(data,0);
 	const bool AW2 = BIT(data,1);
@@ -580,23 +622,11 @@ void stella8085_state::io70(uint8_t data)
 
 	// Energizing the magnet releases the coin gate.
 	machine().bookkeeping().coin_lockout_global_w(!MP);
-	machine().bookkeeping().coin_counter_w(0,AW1); // coin eject (active low)
+	machine().bookkeeping().coin_counter_w(0,AW1); // coin eject
 	machine().bookkeeping().coin_counter_w(1,AW2);
 	machine().bookkeeping().coin_counter_w(2,AW3);
 	machine().bookkeeping().coin_counter_w(3,AW4);
 	machine().bookkeeping().coin_counter_w(5,SZ); // game counter
-
-	// Each channel pulsed low ejects one coin; a moment later it drops through that
-	// channel's LIA barrier (line low) and into the tray (see lia_tick).
-	if (ejected)
-	{
-		m_lia_bit |= ejected; // every channel that just started ejecting
-		if (m_lia_seq == 0)
-		{
-			m_lia_seq = 1;
-			m_lia_timer->adjust(attotime::from_msec(40)); // coin travels to the barrier
-		}
-	}
 
 	// On the 4087, D6 turns on TR65 to ground the coin acceptor. The short
 	// test turns TR65 off, which changes the levels read in kbd_rl_r.
@@ -795,6 +825,19 @@ static INPUT_PORTS_START( stella8085_dip )
 	PORT_DIPSETTING(0x08, DEF_STR(On))
 INPUT_PORTS_END
 
+static INPUT_PORTS_START( stella8085_coin )
+	PORT_START("TZ1")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10") // LIM1
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00") // LIM2
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00") // LIM3
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00") // LIM4
+	PORT_BIT( 0x70, IP_ACTIVE_LOW, IPT_UNUSED ) // NC and MK
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::coin_lig_r))
+
+	PORT_START("TZ2")
+	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::coin_lia_r))
+INPUT_PORTS_END
+
 static INPUT_PORTS_START( servicem )
 	PORT_INCLUDE(stella8085_dip)
 
@@ -804,18 +847,7 @@ static INPUT_PORTS_START( servicem )
 	PORT_CONFSETTING(    0x01, "Open" )
 	PORT_BIT( 0xfe, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 
-	PORT_START("TZ1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10")  //LIM1 COIN II
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00")  //LIM2 COIN II
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00")  //LIM3 COIN II
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00")  //LIM4 COIN II
-
-	PORT_START("TZ2")
-	// TZ2 carries no operator inputs - every bit is an internal coin-mechanism
-	// light barrier / feedback signal (LIA1-4 payout barriers, RüM, Lü, ZEM1/2).
-	// The whole row is built from the emulator in kbd_rl_r, so this port is just a
-	// placeholder to satisfy the TZ ioport array and is never read.
-	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_INCLUDE(stella8085_coin)
 
 	PORT_START("TZ3") //ZUSATZ-EINGAENGE
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )
@@ -848,26 +880,7 @@ static INPUT_PORTS_START( disc )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_START ) // NF
 
-	PORT_START("TZ1")
-	// Host coin keys trigger the LIM/LIG sequence in kbd_rl_r.
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10") //LIM1
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00") //LIM2
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00") //LIM3
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00") //LIM4
-	// Only the COIN bits (0-3) of this port are used - kbd_rl_r edge-detects them to
-	// trigger the acceptor sequencer and then synthesises the whole physical row
-	// (bits 4-7 = NC/MK/LIG are built in kbd_rl_r, not read from here).
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // NC
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // NC
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNKNOWN ) //MK Münzeinheitenkennung
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNKNOWN ) //LIG
-
-	PORT_START("TZ2")
-	// TZ2 carries no operator inputs - every bit is an internal coin-mechanism
-	// light barrier / feedback signal (LIA1-4 payout barriers, RüM, Lü, ZEM1/2).
-	// The whole row is built from the emulator in kbd_rl_r, so this port is just a
-	// placeholder to satisfy the TZ ioport array and is never read.
-	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_INCLUDE(stella8085_coin)
 
 	PORT_START("TZ3") //ZUSATZ-EINGAENGE
 	// Physical RL (the i8279 inverts these for the firmware). Zusatzeingaenge per the
@@ -895,13 +908,17 @@ static INPUT_PORTS_START( disc )
 	PORT_INCLUDE(stella8085_service)
 INPUT_PORTS_END
 
-// MERKUR Bahia (excellent board). The coin rows (TZ1/TZ2) are synthesised by
-// kbd_rl_r exactly as for the disc games, so the Foul self-test's coin-barrier
-// columns already pass; what differs from the generic servicem layout is the
-// operator keys (TASTEN) and the Zusatzeingaenge, which the Foul test reads back
-// and which servicem left as untuned placeholders. Bit positions/levels follow
-// the proven disc layout; the signal assignments follow the Bahia service manual
-// ("Steuereinheit" pinout): on Bahia only ZE4/ZE5/ZE6 are wired.
+static INPUT_PORTS_START( disc2000 )
+	PORT_INCLUDE(disc)
+
+	PORT_MODIFY("TZ1")
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::disc2000_lig_r))
+
+	PORT_MODIFY("TZ2")
+	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::disc2000_lia_r))
+INPUT_PORTS_END
+
+// Bahia connects ZE4, ZE5 and ZE6 on the auxiliary input row.
 static INPUT_PORTS_START( bahia )
 	PORT_INCLUDE(stella8085_dip)
 
@@ -924,21 +941,7 @@ static INPUT_PORTS_START( bahia )
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START ) PORT_NAME("Spiel starten (SST/NF)")    // NF Start-Stop-Lichtschranke
 
-	PORT_START("TZ1")
-	// Host coin keys trigger the LIM/LIG sequence in kbd_rl_r.
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10") //LIM1
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00") //LIM2
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00") //LIM3
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00") //LIM4
-	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // NC
-	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // NC
-	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // MK Muenzeinheitenkennung
-	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // LIG
-
-	PORT_START("TZ2")
-	// Internal coin-mechanism light barriers (LIA1-4, RueM, Lue, ZEM1/2); the whole
-	// row is built in kbd_rl_r, so this is just a placeholder.
-	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_INCLUDE(stella8085_coin)
 
 	PORT_START("TZ3") //ZUSATZ-EINGAENGE
 	// Per the Bahia manual / wiring only ZE4/ZE5/ZE6 are wired:
@@ -969,6 +972,7 @@ void stella8085_state::mainboard(machine_config &config, const XTAL &clock)
 	// The 8256 UART and 8279 KDC are both clocked from the CPU clock divided by two.
 	I8085A(config, m_maincpu, clock);
 	m_maincpu->set_addrmap(AS_IO, &stella8085_state::io_map);
+	STELLA_PAYOUT(config, m_payout);
 
 	I8256(config, m_uart, clock / 2);
 	m_uart->int_callback().set_inputline(m_maincpu, I8085_INTR_LINE);
@@ -1327,7 +1331,7 @@ GAMEL( 1986, dpplpot,         0, doppelpot, disc,     stella8085_state, empty_in
 GAMEL( 1986, elitdisc,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "ADP",    "Elite Disc",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
 GAMEL( 1986, sjackpot,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "Nova",   "Super Jackpot",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1986, vmulti,          0, excellent, disc,     stella8085_state, empty_init, ROT0, "Venus",  "Multi",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1987, disc2000,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "ADP",    "Disc 2000",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
+GAMEL( 1987, disc2000,        0, doppelpot, disc2000,     stella8085_state, empty_init, ROT0, "ADP",    "Disc 2000",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
 GAMEL( 1987, disc2001,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "ADP",    "Disc 2001",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
 GAMEL( 1987, fullhous,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "Merkur", "Full House",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1987, herzas,   herzasf1, doppelpot, servicem, stella8085_state, empty_init, ROT0, "ADP",    "Herz As",           MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
