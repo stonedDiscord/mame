@@ -139,7 +139,6 @@ static const nes_pcb pcb_list[] =
 	{ "txc_strikew",      TXC_STRIKEW },
 	{ "txc_commandos",    TXC_COMMANDOS },
 	{ "waixing_a",        WAIXING_TYPE_A },
-	{ "waixing_a1",       WAIXING_TYPE_A1 },    /* FIXME: Made up boards the different CHRRAM banks (see Ji Jia Zhan Shi },  */
 	{ "waixing_b",        WAIXING_TYPE_B },
 	{ "waixing_c",        WAIXING_TYPE_C },
 	{ "waixing_d",        WAIXING_TYPE_D },
@@ -148,17 +147,20 @@ static const nes_pcb pcb_list[] =
 	{ "waixing_f1",       WAIXING_TYPE_F1 },
 	{ "waixing_g",        WAIXING_TYPE_G },
 	{ "waixing_h",        WAIXING_TYPE_H },
-	{ "waixing_h1",       WAIXING_TYPE_H1 },
 	{ "waixing_i",        WAIXING_TYPE_I },
 	{ "waixing_j",        WAIXING_TYPE_J },
 	{ "waixing_sgzlz",    WAIXING_SGZLZ },
 	{ "waixing_sec",      WAIXING_SECURITY },
-	{ "waixing_ffv",      WAIXING_FFV },
+	{ "cy2000_3",         YANCHENG_CY2000_3 },
+	{ "cy2000_3_ee",      YANCHENG_CY2000_3_EE },
+	{ "yc0309",           YANCHENG_YC0309 },
+	{ "yc0309_ee",        YANCHENG_YC0309_EE },
 	{ "waixing_wxzs",     WAIXING_WXZS },
 	{ "waixing_wxzs2",    WAIXING_WXZS2 },
 	{ "waixing_dq8",      WAIXING_DQ8 },
 	{ "waixing_sh2",      WAIXING_SH2 },
 	{ "fs304",            WAIXING_FS304 },   // used in Zelda 3 by Waixing
+	{ "waixing_fs005",    WAIXING_FS005 },
 	{ "cony",             CONY_BOARD },
 	{ "cony1k",           CONY1K_BOARD },
 	{ "yoko",             YOKO_BOARD },
@@ -185,7 +187,7 @@ static const nes_pcb pcb_list[] =
 	{ "gs2004",           RCM_GS2004 },
 	{ "gs2013",           RCM_GS2013 },
 	{ "tf9in1",           RCM_TF9IN1 },
-	{ "3dblock",          RCM_3DBLOCK },    // NROM + IRQ?
+	{ "3dblock",          RCM_3DBLOCK },    // mapper 355
 	{ "racermate",        UNL_RACERMATE },  // mapper 168
 	{ "agci_50282",       AGCI_50282 },
 	{ "dreamtech01",      DREAMTECH_BOARD },
@@ -768,6 +770,15 @@ void nes_cart_slot_device::call_load_pcb()
 		{
 			m_cart->misc_rom_alloc(dpcm_size);
 			memcpy(m_cart->get_misc_rom_base(), get_software_region("dpcm"), dpcm_size);
+		}
+	}
+	if (m_pcb_id == RCM_3DBLOCK)
+	{
+		uint32_t pic_size = get_software_region_length("pic16c54");
+		if (pic_size)
+		{
+			m_cart->misc_rom_alloc(pic_size);
+			memcpy(m_cart->get_misc_rom_base(), get_software_region("pic16c54"), pic_size);
 		}
 	}
 

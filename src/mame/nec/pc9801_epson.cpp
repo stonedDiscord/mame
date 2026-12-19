@@ -489,6 +489,8 @@ void pc98_epson_laptop_state::palette_init(palette_device &palette) const
 	for(int i = 0; i < 8; i++)
 	{
 		// FIXME: "passing const qualifier as this argument discards qualifier" nuisance
+		// NOTE: actual pc286ls has dips for inversion and individual enable RGB layers
+		// TBD if they acts live or requires a soft reset first (makes above a non-problem in reality)
 		const uint8_t r = pal1bit(BIT(i, 1));
 		const uint8_t g = pal1bit(BIT(i, 2));
 		const uint8_t b = pal1bit(BIT(i, 0));
@@ -796,6 +798,9 @@ COMP( 1987, pc286u,     0,        0, pc286u,     pc386m, pc98_epson_state, init_
 // PC-386 (i386)
 COMP( 1990, pc386m,     0,        0, pc386m,    pc386m, pc98_epson_state, init_pc9801_kanji, "Epson", "PC-386M",  MACHINE_NOT_WORKING )
 COMP( 1989, pc386v,     pc386m,   0, pc386v,    pc386m, pc98_epson_state, init_pc9801_kanji, "Epson", "PC-386V",  MACHINE_NOT_WORKING )
+
+// special: uses Hyper 98 equivalent 8 planes EGC (Dalk mentions it in a dev note concealed in raw sector)
+//COMP( 1991, pc386p,     0,        0, pc386p,    pc386m, pc98_epson_state, init_pc9801_kanji, "Epson", "PC-386P",  MACHINE_NOT_WORKING )
 
 // PC-486 (i486SX/DX)
 COMP( 1994, pc486mu,    0,        0, pc486se,   pc386m, pc98_epson_state, init_pc9801_kanji, "Epson", "PC-486MU", MACHINE_NOT_WORKING )
