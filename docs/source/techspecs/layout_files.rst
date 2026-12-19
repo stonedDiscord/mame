@@ -488,7 +488,9 @@ discreel
     attribute sets the number of positions per revolution (1 to 65536).
     Element state zero selects the artwork's original orientation.  Each
     successive state turns the artwork clockwise by one step, or
-    anticlockwise if ``reverse="yes"``.  Bind the element to a motor position
+    anticlockwise if ``reverse="yes"``.  Use the optional ``phase`` attribute to
+    turn the state-zero artwork clockwise by a fixed angle in degrees.  Bind
+    the element to a motor position
     output that ranges from zero to one less than the number of steps.
 
     Supply the face artwork as child components, such as ``disk``, ``text``

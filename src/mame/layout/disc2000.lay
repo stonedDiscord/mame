@@ -77,9 +77,9 @@ license:CC0-1.0
 		<disk><bounds x="36" y="36" width="28" height="28" /><color red="0.95" green="0.91" blue="0.76" /></disk>
 	</element>
 
-	<!-- Approximate symbol placement on the printed disc faces. -->
+	<!-- The printed faces follow the optical discs, mounted one notch before electrical home. -->
 	<element name="disc_side_reel" defstate="0">
-		<discreel steps="96" reverse="yes">
+		<discreel steps="96" reverse="yes" phase="-7.5">
 			<disk><bounds x="0.2675" y="0.1248" width="0.075" height="0.075" /><color red="0.91" green="0.62" blue="0.08" /></disk>
 			<text string="40"><bounds x="0.4200" y="0.0650" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>
 			<text string="1,60" angle="30"><bounds x="0.6150" y="0.1173" width="0.16" height="0.09" /><color red="0.18" green="0.39" blue="0.17" /></text>
@@ -108,7 +108,7 @@ license:CC0-1.0
 	</element>
 
 	<element name="disc_centre_reel" defstate="0">
-		<discreel steps="96" reverse="yes">
+		<discreel steps="96" reverse="yes" phase="-7.5">
 			<disk><bounds x="0.2675" y="0.1248" width="0.075" height="0.075" /><color red="0.91" green="0.62" blue="0.08" /></disk>
 			<text string="60"><bounds x="0.4200" y="0.0650" width="0.16" height="0.09" /><color red="0.13" green="0.42" blue="0.45" /></text>
 			<text string="40" angle="30"><bounds x="0.6150" y="0.1173" width="0.16" height="0.09" /><color red="0.64" green="0.24" blue="0.08" /></text>

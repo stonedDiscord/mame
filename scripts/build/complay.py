@@ -475,6 +475,7 @@ class LayoutChecker(Minifyer):
             elif (steps is not None) and not (1 <= steps <= 65536):
                 self.handle_error('Element discreel attribute steps must be between 1 and 65536')
             self.check_bool_attribute(name, attrs, 'reverse', None)
+            self.check_float_attribute(name, attrs, 'phase', None)
             self.check_component(name, attrs)
         elif 'image' == name:
             self.have_file = 'file' in attrs

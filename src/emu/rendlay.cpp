@@ -3136,9 +3136,12 @@ public:
 		: component(env, compnode)
 		, m_steps(env.get_attribute_int(compnode, "steps", 0))
 		, m_reverse(env.get_attribute_bool(compnode, "reverse", false))
+		, m_phase(env.get_attribute_float(compnode, "phase", 0.0F) * (std::numbers::pi / 180))
 	{
 		if ((m_steps < 1) || (m_steps > 65536))
 			throw layout_syntax_error("discreel steps must be between 1 and 65536");
+		if (!std::isfinite(m_phase))
+			throw layout_syntax_error("discreel phase must be finite");
 
 		for (auto const *child = compnode.get_first_child(); child; child = child->get_next_sibling())
 		{
@@ -3196,7 +3199,7 @@ protected:
 			premultiply_artwork(m_face);
 		}
 
-		double const angle = (m_reverse ? -2.0 : 2.0) * std::numbers::pi * (state % m_steps) / m_steps;
+		double const angle = m_phase + (m_reverse ? -2.0 : 2.0) * std::numbers::pi * (state % m_steps) / m_steps;
 		rotate_artwork(dest, bounds, m_face,
 				(bounds.left() + bounds.right()) * 0.5, (bounds.top() + bounds.bottom()) * 0.5,
 				double(size) / bounds.width(), double(size) / bounds.height(), angle, color(state));
@@ -3233,6 +3236,7 @@ private:
 
 	int const m_steps;
 	bool const m_reverse;
+	double const m_phase;
 	std::vector<face_component> m_artwork;
 	bitmap_argb32 m_face;
 };
