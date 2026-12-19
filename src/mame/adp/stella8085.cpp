@@ -256,7 +256,8 @@ void stella8085_state::large_program_map(address_map &map)
 void stella8085_state::program_4087_map(address_map &map)
 {
 	map(0x0000, 0x8fff).rom(); // ICE6, ICD6, ICC5
-	map(0x9000, 0x933f).rw("rtc", FUNC(mc146818_device::read_direct), FUNC(mc146818_device::write_direct));
+	// ICF5 selects the 64-byte RTC across 0x9000-0x9fff.
+	map(0x9000, 0x903f).mirror(0x0fc0).rw("rtc", FUNC(mc146818_device::read_direct), FUNC(mc146818_device::write_direct));
 	// ICE5 selects ICC6 across 0xc000-0xffff. The CXK5816 only decodes A0-A10.
 	map(0xc000, 0xc7ff).mirror(0x3800).ram().share("nvram");
 }
@@ -417,8 +418,8 @@ uint8_t stella8085_state::kbd_rl_r()
 	// a coin pulls one LIM line and the common LIG barrier LOW.
 	if (row == 1)
 	{
-		// edge-detect the IPT_COIN keys (active high on the LIM bits) and kick off
-		// the acceptor sequence for one denomination, then build the physical levels.
+		// The host coin inputs use active-high press detection. The sequencer
+		// supplies the physical LIM and LIG levels separately.
 		const uint8_t keys = data & 0x0f;
 		const uint8_t pressed = keys & ~m_coin_keys;
 		m_coin_keys = keys;
@@ -847,13 +848,11 @@ static INPUT_PORTS_START( disc )
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_START ) // NF
 
 	PORT_START("TZ1")
-	// LIM = Münzeingang (per denomination). These coin keys only trigger the
-	// acceptor sequencer (coin_inserted); the actual LIM/LIG matrix levels are
-	// replayed into this row by kbd_rl_r, so a single press credits one coin.
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN4 ) PORT_NAME("DM 0.10") //LIM1
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN3 ) PORT_NAME("DM 1.00") //LIM2
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 ) PORT_NAME("DM 2.00") //LIM3
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_NAME("DM 5.00") //LIM4
+	// Host coin keys trigger the LIM/LIG sequence in kbd_rl_r.
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10") //LIM1
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00") //LIM2
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00") //LIM3
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00") //LIM4
 	// Only the COIN bits (0-3) of this port are used - kbd_rl_r edge-detects them to
 	// trigger the acceptor sequencer and then synthesises the whole physical row
 	// (bits 4-7 = NC/MK/LIG are built in kbd_rl_r, not read from here).
@@ -925,12 +924,11 @@ static INPUT_PORTS_START( bahia )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START ) PORT_NAME("Spiel starten (SST/NF)")    // NF Start-Stop-Lichtschranke
 
 	PORT_START("TZ1")
-	// LIM = Muenzeingang (per denomination); kbd_rl_r replays the LIM/LIG levels, so a
-	// single press credits one coin (identical to the disc coin rows).
-	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_COIN4 ) PORT_NAME("DM 0.10") //LIM1
-	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN3 ) PORT_NAME("DM 1.00") //LIM2
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 ) PORT_NAME("DM 2.00") //LIM3
-	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_NAME("DM 5.00") //LIM4
+	// Host coin keys trigger the LIM/LIG sequence in kbd_rl_r.
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10") //LIM1
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00") //LIM2
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00") //LIM3
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00") //LIM4
 	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // NC
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // NC
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNKNOWN ) // MK Muenzeinheitenkennung
