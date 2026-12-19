@@ -181,11 +181,6 @@ private:
 // TODO: estimates - the exact 556 RC / 4040 taps are unverified.
 static constexpr int SND_PERIOD_US[4] = { 60000, 120000, 240000, 480000 };
 
-// S50240 (ICG9) top-octave-synthesizer master clock, folding in the octave-0
-// divider so per-octave pitch is SOUND_CLOCK >> octave (÷239 = C9, ÷478 = C8).
-// TODO: ~2 MHz is the MK50240 nominal; adjust to match the real board.
-static constexpr int SOUND_CLOCK = (6.144_MHz_XTAL / 16).value();
-
 void stella8085_state::machine_start()
 {
 	m_sound_timer = timer_alloc(FUNC(stella8085_state::sound_stop), this);
@@ -750,13 +745,16 @@ TIMER_CALLBACK_MEMBER(stella8085_state::rst55_ack_tick)
 int stella8085_state::soundfreq(uint8_t channel, uint8_t octave)
 {
 	// MK50240 top-octave divider ratios: one octave of 12 semitones as
-	// SOUND_CLOCK / ratio, routed to the speaker by the 4067 (ICH8) tone nibble.
+	// Clock / ratio, routed to the speaker by the 4067 (ICH8) tone nibble.
 	// ch 1=C9 2=B8 3=A8# 4=A8 5=G8# 6=G8 7=F8# 8=F8 9=E8 10=D8# 11=D8 12=C8#
 	static const int ratio[13] = { 478, 239, 253, 268, 284, 301, 319, 338, 358, 379, 402, 426, 451 };
 	if (channel < 1 || channel > 12)
 		return 0;
-	// octave (SOUND_D6/D7) further divides the master clock -> lower pitch.
-	return (SOUND_CLOCK >> octave) / ratio[channel];
+	// CLK OUT halves the CPU input clock. ICG8-1 divides by six, and SOUND_D6/D7
+	// select the divide-by-2, -4, -8 or -16 tap on ICG8-2. This assumes ICG8-2
+	// ignores the short pulse during the 74LS290 reset.
+	const uint32_t synth_clock = m_maincpu->clock() / (2 * 6 * (2 << octave));
+	return synth_clock / ratio[channel];
 }
 
 static INPUT_PORTS_START( stella8085_service )
