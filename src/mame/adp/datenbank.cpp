@@ -58,6 +58,7 @@ Patent: DE10142537A1
 #include "video/hd63484.h"
 #include "videocontroller.h"
 #include "adp_steuereinheit.h"
+#include "soundkarte.h"
 #include "emupal.h"
 #include "screen.h"
 
@@ -83,12 +84,14 @@ public:
 		m_nvram(*this, "nvram"),
 		m_rtc(*this, "rtc"),
 		m_zlk(*this, "zlk"),
+		m_soundkarte(*this, "soundboard"),
 		m_anzdigit(*this, "anzdigit%u_%u", 0U, 0U),
 		m_lamps(*this, "lamp%u_%u", 0U, 0U),
 		m_leds(*this, "led%u", 0U)
 	{ }
 
 	void db512(machine_config &config);
+	void db512_sound(machine_config &config);
 	void funland(machine_config &config);
 
 protected:
@@ -101,6 +104,7 @@ private:
 	required_device<nvram_device> m_nvram;
 	required_device<rtc4543_device> m_rtc;
 	required_device<zulassungskarte2_device> m_zlk;
+	optional_device<adp_soundkarte_device> m_soundkarte;
 	output_finder<8, 4> m_anzdigit;
 	output_finder<16,12> m_lamps;
 	output_finder<2> m_leds;
@@ -137,15 +141,6 @@ private:
 	void mux_w(uint8_t data);
 	void mux2_w(uint8_t data);
 	void duart_output_w(uint8_t data);
-	void sound_output_w(uint8_t data);
-
-	// External sound board MCU HLE (AT89C2051 program not dumped).
-	// KleineSoundkarte also has four M29F040s and a YAC516 DAC.
-	// Asian Sun uses DUART OPR0/OPR2 for clock/data and the high-byte
-	// bit 0 at $800100 for replies.  Sample playback remains unemulated.
-	bool m_sound_clock = true, m_sound_data = true, m_sound_line = true;
-	uint8_t m_sound_mode = 0, m_sound_bits = 0, m_sound_byte = 0;
-	uint8_t m_sound_reply = 0, m_sound_ident = 0;
 	void lamp_w(bool second, uint16_t data);
 
 	void funland_mem(address_map &map) ATTR_COLD;
@@ -295,68 +290,6 @@ void datenbank_state::duart_output_w(uint8_t data)
 	m_zlk->host_w(BIT(data, 3));
 }
 
-void datenbank_state::sound_output_w(uint8_t data)
-{
-	// The callback supplies physical pin levels, inverted relative to OPR.
-	bool const clock = !BIT(data, 0);
-	bool const input = !BIT(data, 2);
-	bool const rising = !m_sound_clock && clock;
-	bool const falling = m_sound_clock && !clock;
-
-	if (m_sound_clock && clock && input != m_sound_data)
-	{
-		m_sound_mode = input ? 0 : 1;
-		m_sound_bits = 0;
-		m_sound_byte = 0;
-	}
-	else if (m_sound_mode == 1 && rising)
-	{
-		if (m_sound_bits < 8)
-		{
-			m_sound_byte |= uint8_t(input) << m_sound_bits;
-			if (++m_sound_bits == 8)
-			{
-				if (m_sound_byte == 0xff)
-				{
-					m_sound_reply = 0xfe;
-					m_sound_ident = 0;
-				}
-				else if (m_sound_byte == 0xfb)
-				{
-					// Asian Sun expects 18400e3a, least significant byte first.
-					m_sound_reply = uint8_t(0x18400e3aU >> (8 * m_sound_ident));
-					m_sound_ident = (m_sound_ident + 1) & 3;
-				}
-			}
-		}
-		else if (++m_sound_bits >= 10)
-			m_sound_mode = 0;
-	}
-	else if (!m_sound_mode && falling && input)
-	{
-		m_sound_mode = 2;
-		m_sound_bits = 1;
-		m_sound_byte = m_sound_reply;
-		m_sound_reply = 0; // no active channels; sample playback is not emulated yet
-	}
-	else if (m_sound_mode == 2)
-	{
-		if (falling)
-		{
-			++m_sound_bits;
-			if (m_sound_bits >= 2 && m_sound_bits < 10)
-				m_sound_line = BIT(m_sound_byte, m_sound_bits - 2);
-		}
-		else if (rising && m_sound_bits >= 10)
-		{
-			m_sound_mode = 0;
-			m_sound_line = true;
-		}
-	}
-	m_sound_clock = clock;
-	m_sound_data = input;
-}
-
 uint16_t datenbank_state::gpt_port_r()
 {
 	// GP7 is the bidirectional RTC data pin; the high byte is the DDR.
@@ -386,7 +319,7 @@ void datenbank_state::funland_mem(address_map &map)
 	// controlled by U17 74HC138
 	map(0x800080, 0x80009f).rw("videocontroller0", FUNC(adp_videocontroller_device::read), FUNC(adp_videocontroller_device::write));
 	map(0x8000c1, 0x8000c1).w(FUNC(datenbank_state::mux2_w)); // Y3 SP/ME II out
-	map(0x800100, 0x800100).lr8(NAME([this]() { return uint8_t(m_sound_line); })); // sound board serial data
+	map(0x800100, 0x800100).lr8(NAME([]() -> u8 { return 1; })); // sound board serial input idles high
 	// The unconnected active-low button chain must idle high or the payout key repeats.
 	map(0x800101, 0x800101).lr8(NAME([this]() { return u8(mux_r() | (1 << board::U10_OUTT1)); })).w(FUNC(datenbank_state::mux_w));
 	map(0x800141, 0x800141).rw("steuereinheit:aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
@@ -408,7 +341,13 @@ void datenbank_state::mem_map(address_map &map)
 	// Y1 device on cpu board
 	// Y2 device on cpu board
 	map(0x8000c1, 0x8000c1).w(FUNC(datenbank_state::mux2_w)); // Y3 SP/ME II out
-	map(0x800100, 0x800101).r(FUNC(datenbank_state::mux_r)); // Y4 inputs
+	if (subdevice("soundboard"))
+	{
+		map(0x800100, 0x800100).r(m_soundkarte, FUNC(adp_soundkarte_device::data_r)); // Y4 sound board reply
+		map(0x800101, 0x800101).r(FUNC(datenbank_state::mux_r)); // Y4 inputs
+	}
+	else
+		map(0x800100, 0x800101).r(FUNC(datenbank_state::mux_r)); // Y4 inputs
 	map(0x800101, 0x800101).w(FUNC(datenbank_state::mux_w)); // Y4 serial data
 	map(0x800141, 0x800141).rw("steuereinheit:aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
 	map(0x800143, 0x800143).w("steuereinheit:aysnd", FUNC(ay8910_device::data_w)); // Y5
@@ -443,14 +382,6 @@ void datenbank_state::machine_start()
 
 	save_item(NAME(m_gpt_port));
 	save_item(NAME(m_zlk_data));
-	save_item(NAME(m_sound_clock));
-	save_item(NAME(m_sound_data));
-	save_item(NAME(m_sound_line));
-	save_item(NAME(m_sound_mode));
-	save_item(NAME(m_sound_bits));
-	save_item(NAME(m_sound_byte));
-	save_item(NAME(m_sound_reply));
-	save_item(NAME(m_sound_ident));
 
 	if (!strcmp(machine().system().name, "asiasun"))
 	{
@@ -471,14 +402,6 @@ void datenbank_state::machine_start()
 void datenbank_state::machine_reset()
 {
 	m_gpt_port = 0;
-	m_sound_clock = true;
-	m_sound_data = true;
-	m_sound_line = true;
-	m_sound_mode = 0;
-	m_sound_bits = 0;
-	m_sound_byte = 0;
-	m_sound_reply = 0;
-	m_sound_ident = 0;
 	// The application distinguishes a cold start by the initial stack pointer.
 	// Patch the writable vector because the CPU fetches it after machine_reset.
 	m_maincpu->space(AS_PROGRAM).write_dword(0x000000, 0x000ffffe);
@@ -533,6 +456,14 @@ void datenbank_state::db512(machine_config &config)
 	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
 }
 
+void datenbank_state::db512_sound(machine_config &config)
+{
+	db512(config);
+	ADP_SOUNDKARTE(config, m_soundkarte);
+	config.set_maximum_quantum(attotime::from_nsec(250));
+	m_steuereinheit->duart_output_callback().append(m_soundkarte, FUNC(adp_soundkarte_device::duart_output_w));
+}
+
 void datenbank_state::funland(machine_config &config)
 {
 	db512(config);
@@ -540,7 +471,6 @@ void datenbank_state::funland(machine_config &config)
 	m_steuereinheit->duart_input_callback().set([this]() { return (ioport("DOOR")->read() ^ 0x10) | (m_zlk_data ? 0x08 : 0x00); });
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);
-	m_steuereinheit->duart_output_callback().append(FUNC(datenbank_state::sound_output_w));
 
 	ADP_VIDEOCONTROLLER_ENCODER(config, "videocontroller0").set_gfx_region(":gfx1").set_high_resolution(true).set_auto_configure_screen(false);
 
@@ -605,6 +535,8 @@ ROM_START( alsunec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "alsuna_ec1.xc.dec.bin", 0x001000, 0x047c04, CRC(b46a532e) SHA1(344776b5dcd8f0d03c015a6fcf7bc4280594f26f) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Alsuna.bin", 0x000000, 0x200000, CRC(c18bf1d3) SHA1(7f448524af421759dc140d098b7b5067e246481d) )
 ROM_END
 
 ROM_START( annotec1 )
@@ -619,6 +551,8 @@ ROM_START( bluebac2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "blue_ball_12_c2_.xc.dec.bin", 0x001000, 0x051804, CRC(2f1b55f0) SHA1(ab1bb318f0f680b8003bb4afcdaad9f192b8642f) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Blue Ball.bin", 0x000000, 0x200000, CRC(6207bc91) SHA1(848ce3d959210717cb9f17f7c1b2fb459163ef53) )
 ROM_END
 
 ROM_START( bluepcc4 )
@@ -668,6 +602,8 @@ ROM_START( brillcc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "brillant_d12_cc2.xc.dec.bin", 0x001000, 0x06b404, CRC(48a3f0a5) SHA1(db12883cced550c4335ae91e7fd4b965a23299e2) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Brillant.bin", 0x000000, 0x200000, CRC(174e796c) SHA1(ee4c9078cadfc08fe613acf6fe045ad7dd64f313) )
 ROM_END
 
 ROM_START( bungeec2 )
@@ -675,6 +611,8 @@ ROM_START( bungeec2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "bungee_ec2_.xc.dec.bin", 0x001000, 0x04a804, CRC(c3509899) SHA1(54127a19bafc3c986dc7c2495c946e9aa28ca249) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Bungee.bin", 0x000000, 0x200000, CRC(2dd69c08) SHA1(eb8dd00721f8f467b89ab792ff6090e2215111ba) )
 ROM_END
 
 ROM_START( cairocc3 )
@@ -710,6 +648,9 @@ ROM_START( chilicc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "chili_d12_cc1.xc.dec.bin", 0x001000, 0x06b804, CRC(48b3e7f5) SHA1(439603fabd425f86f2a1af866da64c2f7817d5b1) )
+
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Chilli.bin", 0x000000, 0x200000, CRC(4491b487) SHA1(a703318c14320436630041e6c2d23195d74f397f) )
 ROM_END
 
 ROM_START( chilicc2 )
@@ -717,6 +658,9 @@ ROM_START( chilicc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "chili_d12_cc2.xc.dec.bin", 0x001000, 0x06b804, CRC(41696ded) SHA1(98d22d660ef1e609bc737d2b6bee1a05ab5edb61) )
+
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Chilli.bin", 0x000000, 0x200000, CRC(4491b487) SHA1(a703318c14320436630041e6c2d23195d74f397f) )
 ROM_END
 
 ROM_START( cinemcc1 )
@@ -745,6 +689,9 @@ ROM_START( cruiscc5 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "cruiser_cc5.xc.dec.bin", 0x001000, 0x074804, CRC(6e43c2e3) SHA1(7aeb2d398c1baeb28534a2685c524529b53fafdc) )
+
+	ROM_REGION( 0x400000, "soundkarte", 0 )
+	ROM_LOAD( "JS28F320J3D@TSOP56 adp Cruiser Dsp Flash .BIN", 0x000000, 0x400000, CRC(56b45015) SHA1(73081f68939703eab882a50c98fc3bbd9585c1dc) )
 ROM_END
 
 ROM_START( diegocc2 )
@@ -780,6 +727,8 @@ ROM_START( dynastc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "dynasty_12_c1.xc.dec.bin", 0x001000, 0x04c804, CRC(2c5c62eb) SHA1(3e95893fc7c26a8353d61faea8707013b0900912) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Dynasty.bin", 0x000000, 0x200000, CRC(bafb4a59) SHA1(ede3b70381b15c5e7f6d5177ce1e4a1ddc863cd4) )
 ROM_END
 
 ROM_START( euroccc2 )
@@ -787,6 +736,8 @@ ROM_START( euroccc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "eurocup cc2.xc.dec.bin", 0x001000, 0x065c04, CRC(7e2dd7f5) SHA1(a264d6e5e0bc30d0f50ea0f4deece128874e9b92) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Euro Cup.bin", 0x000000, 0x200000, CRC(c4dbc7db) SHA1(8dc62c4956a8f0c59a980f4ffafed7149432e053) )
 ROM_END
 
 ROM_START( focusec1 )
@@ -801,6 +752,8 @@ ROM_START( garanec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "garant_g_ec1.xc.dec.bin", 0x001000, 0x04ac04, CRC(ce8643b5) SHA1(49b328fe792f45f4d8f217883f555acbb7f93014) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Garant G.bin", 0x000000, 0x200000, CRC(48f76a82) SHA1(7f20a21f46f751a5c267e49da0c3752ef15937f3) )
 ROM_END
 
 ROM_START( glueccc1 )
@@ -822,6 +775,8 @@ ROM_START( goldscc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "gold_star_d12_cc1.xc.dec.bin", 0x001000, 0x06a804, CRC(261de97d) SHA1(2cf2d690d007a3083c6dae61cfebd03dbf7302a7) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Gold Star.bin", 0x000000, 0x200000, CRC(10139c20) SHA1(06100edd352a86817b1453e1fb40ed24eef7fd23) )
 ROM_END
 
 ROM_START( goldenc1 )
@@ -829,6 +784,9 @@ ROM_START( goldenc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "golden_fight_d12_c1.xc.dec.bin", 0x001000, 0x066c04, CRC(4d7f5584) SHA1(64acb97c18342cc9e754ada5cc37617e7ed00aa1) )
+
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Golden_Fight.bin", 0x000000, 0x200000, CRC(779d3c1c) SHA1(dfc54323ffd193913fd9c4b1646df418957e3cfc) )
 ROM_END
 
 ROM_START( happyec1 )
@@ -836,6 +794,8 @@ ROM_START( happyec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "happy_ec1.xc.dec.bin", 0x001000, 0x047004, CRC(552f92e8) SHA1(23e373e819158d41d517d1ba8c30b0a8cb8ae1cb) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Happy.bin", 0x000000, 0x200000, CRC(a5ebb01f) SHA1(cd0fe4020888a633441574f50464e6a226a9885f) )
 ROM_END
 
 ROM_START( happyh1 )
@@ -843,6 +803,8 @@ ROM_START( happyh1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "happy_h1.xc.dec.bin", 0x001000, 0x047404, CRC(f1bd6937) SHA1(38e7d314fefa5590d770ae43816cfc774e9e6dd1) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Happy.bin", 0x000000, 0x200000, CRC(a5ebb01f) SHA1(cd0fe4020888a633441574f50464e6a226a9885f) )
 ROM_END
 
 ROM_START( highlec2 )
@@ -864,6 +826,8 @@ ROM_START( impulcc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "impuls_100_d12_cc2.xc.dec.bin", 0x001000, 0x06e004, CRC(24ac14ae) SHA1(1c2a26b23f4dc8c988b9ce3486278188d44a0f96) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Impulse 100.bin", 0x000000, 0x200000, CRC(10139c20) SHA1(06100edd352a86817b1453e1fb40ed24eef7fd23) )
 ROM_END
 
 ROM_START( jokergc1 )
@@ -920,6 +884,8 @@ ROM_START( kmagicc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "kaiser_magier_d12_cc1.xc.dec.bin", 0x001000, 0x06e404, CRC(a8b54411) SHA1(d34cb0efea1cbe518bc141b9f95bc84a465738cf) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Kaiser Magier.bin", 0x000000, 0x200000, CRC(10139c20) SHA1(06100edd352a86817b1453e1fb40ed24eef7fd23) )
 ROM_END
 
 ROM_START( ladyblc1 )
@@ -927,6 +893,8 @@ ROM_START( ladyblc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "lady_blue_quick_d12_c1.xc.dec.bin", 0x001000, 0x054004, CRC(9976161e) SHA1(a8286c2b93a078209133c49be3f22193064a7aa4) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Lady Blue.bin", 0x000000, 0x200000, CRC(6c88d9fc) SHA1(b236785c2565e6817c81c05e63a25316e22e6946) )
 ROM_END
 
 ROM_START( lifec2 )
@@ -934,6 +902,8 @@ ROM_START( lifec2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "life_12_c2.xc.dec.bin", 0x001000, 0x04b404, CRC(dd9bc778) SHA1(cdc5f936e8d793c11663d83d4b0fb60813421355) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Live.bin", 0x000000, 0x200000, CRC(17cae2a5) SHA1(8a2b3d68c2dc4d5b43ec035e8268fc322338215d) )
 ROM_END
 
 ROM_START( lifec1 )
@@ -941,6 +911,8 @@ ROM_START( lifec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega-life_c1.xc.dec.bin", 0x001000, 0x04f804, CRC(9a4c83a5) SHA1(99d895d6c735511a9a0ad7f93991f5508fc84e48) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Live.bin", 0x000000, 0x200000, CRC(17cae2a5) SHA1(8a2b3d68c2dc4d5b43ec035e8268fc322338215d) )
 ROM_END
 
 ROM_START( mexiccc1 )
@@ -955,6 +927,8 @@ ROM_START( pancc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega-pan_d12_cc1.xc.dec.bin", 0x001000, 0x06bc04, CRC(1231c7f2) SHA1(2e66e198f2091c8af81a0edca532650f47fd5f30) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Pan.bin", 0x000000, 0x200000, CRC(34bd61ca) SHA1(ca78643167bf2f384532e5a05e6a506466d0336d) )
 ROM_END
 
 ROM_START( roadcc1 )
@@ -983,6 +957,8 @@ ROM_START( xec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega-x_12_ec1.xc.dec.bin", 0x001000, 0x04a004, CRC(058e4b42) SHA1(86d48bc0c1ae204bb48957c08b4b0d7d7acd424f) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Maga X.bin", 0x000000, 0x200000, CRC(c584499a) SHA1(a9568245756bbcaa49c78d0308df0815d5bdfe11) )
 ROM_END
 
 ROM_START( xe1 )
@@ -990,6 +966,8 @@ ROM_START( xe1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega-x_e1.xc.dec.bin", 0x001000, 0x041804, CRC(325eea1d) SHA1(49ef70d93def7a25db656a43661b8e4028ca4b38) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Maga X.bin", 0x000000, 0x200000, CRC(c584499a) SHA1(a9568245756bbcaa49c78d0308df0815d5bdfe11) )
 ROM_END
 
 ROM_START( mega19c1 )
@@ -997,6 +975,8 @@ ROM_START( mega19c1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega199_12_c1.xc.dec.bin", 0x001000, 0x047804, CRC(633814ed) SHA1(d6a048322c00001b8c11d979cc9c2ec5c3e5bf66) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega 199.bin", 0x000000, 0x200000, CRC(9e88e43b) SHA1(4d116c05741d7d62f29d9f604df626e848c03020) )
 ROM_END
 
 ROM_START( mega199l )
@@ -1004,6 +984,8 @@ ROM_START( mega199l )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega199_led.xc.dec.bin", 0x001000, 0x048c04, CRC(e4e420eb) SHA1(7f8e572bf0e18e00d5a5632dcc1b416b31987ec7) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega 199.bin", 0x000000, 0x200000, CRC(9e88e43b) SHA1(4d116c05741d7d62f29d9f604df626e848c03020) )
 ROM_END
 
 ROM_START( aircc1 )
@@ -1011,6 +993,8 @@ ROM_START( aircc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_air_d12_cc1.xc.dec.bin", 0x001000, 0x069804, CRC(f4dc9558) SHA1(29326356f4a0fbc6b4daf79d666e909f06aecc21) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Air.bin", 0x000000, 0x200000, CRC(43f6587d) SHA1(e444cc86a17cd97b977d8ced9b80f44470c4a672) )
 ROM_END
 
 ROM_START( denverc1 )
@@ -1018,6 +1002,8 @@ ROM_START( denverc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_denver_d12_c1.xc.dec.bin", 0x001000, 0x053c04, CRC(8e0d0ffc) SHA1(65a079bf69a2fd887b48367b9b5ea0bcbf27c2b0) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Denver.bin", 0x000000, 0x200000, CRC(554c406f) SHA1(4a6e0441c827ad448d9b8197fdda948e6c80dd83) )
 ROM_END
 
 ROM_START( denvecc2 )
@@ -1025,6 +1011,8 @@ ROM_START( denvecc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_denver_d12_cc2.xc.dec.bin", 0x001000, 0x06a804, CRC(6be54239) SHA1(b4eee184f07f1c583ee706164c813e455d282f5d) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Denver.bin", 0x000000, 0x200000, CRC(554c406f) SHA1(4a6e0441c827ad448d9b8197fdda948e6c80dd83) )
 ROM_END
 
 ROM_START( ghostcc1 )
@@ -1032,6 +1020,8 @@ ROM_START( ghostcc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_ghost_d12_cc1.xc.dec.bin", 0x001000, 0x06bc04, CRC(0d16af01) SHA1(1b09574c5fda8a6741361b3327588cdce4d75306) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Ghost.bin", 0x000000, 0x200000, CRC(59f9a8e3) SHA1(e4a02dc6dcd118307cd36102e8d8cd3bde6998fd) )
 ROM_END
 
 ROM_START( pancc2 )
@@ -1039,6 +1029,8 @@ ROM_START( pancc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_pan_d12_cc2.xc.dec.bin", 0x001000, 0x06b404, CRC(9955f5fb) SHA1(1a8becbf0f52d9717cf8ffaf2e1eed78e7b0e3cd) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Pan.bin", 0x000000, 0x200000, CRC(34bd61ca) SHA1(ca78643167bf2f384532e5a05e6a506466d0336d) )
 ROM_END
 
 ROM_START( turboec1 )
@@ -1053,6 +1045,8 @@ ROM_START( xec2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_x_ec2.xc.dec.bin", 0x001000, 0x04a804, CRC(d96bc712) SHA1(d3f49beb8eafd121ab99d36b289c5239871f2baa) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Maga X.bin", 0x000000, 0x200000, CRC(c584499a) SHA1(a9568245756bbcaa49c78d0308df0815d5bdfe11) )
 ROM_END
 
 ROM_START( zackc1 )
@@ -1060,6 +1054,8 @@ ROM_START( zackc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_zack_d12_c1.xc.dec.bin", 0x001000, 0x04f004, CRC(2eb95c8a) SHA1(e1718ef5aa06ef17a18dc02905d25b060d44eb76) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Zack.bin", 0x000000, 0x200000, CRC(ceb3b890) SHA1(66f983e44ed94872c909a3ce906cdf278475a130) )
 ROM_END
 
 ROM_START( zackcc1 )
@@ -1067,6 +1063,8 @@ ROM_START( zackcc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_zack_d12_cc1.xc.dec.bin", 0x001000, 0x054004, CRC(b8bb5b34) SHA1(d3ee9031b97dd9b60b0f83bb8add613f10f93d75) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Zack.bin", 0x000000, 0x200000, CRC(ceb3b890) SHA1(66f983e44ed94872c909a3ce906cdf278475a130) )
 ROM_END
 
 ROM_START( zackcc2 )
@@ -1074,6 +1072,8 @@ ROM_START( zackcc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "mega_zack_d12_cc2.xc.dec.bin", 0x001000, 0x065804, CRC(95f26142) SHA1(c39b4a65df2e8c7a567ca4a6458b4650c492f9cf) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Zack.bin", 0x000000, 0x200000, CRC(ceb3b890) SHA1(66f983e44ed94872c909a3ce906cdf278475a130) )
 ROM_END
 
 ROM_START( 2000ec1 )
@@ -1088,6 +1088,8 @@ ROM_START( 5000c3 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_5000_12_c3_.xc.dec.bin", 0x001000, 0x04b404, CRC(e6a5b377) SHA1(4097f6a6b70d7bd26de08db7d5c08c01ec95cf3f) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Merkur 5000.bin", 0x000000, 0x200000, CRC(491469ac) SHA1(be2823528b0e501da26e65b0621d1c62a88b7d35) )
 ROM_END
 
 ROM_START( alsunac1 )
@@ -1095,6 +1097,8 @@ ROM_START( alsunac1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_alsuna_led_c1.xc.dec.bin", 0x001000, 0x048804, CRC(81f5debb) SHA1(9ccbdafe858c053d83f079de3bdf5d90e1cdd663) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Alsuna.bin", 0x000000, 0x200000, CRC(c18bf1d3) SHA1(7f448524af421759dc140d098b7b5067e246481d) )
 ROM_END
 
 ROM_START( alsuncc1 )
@@ -1102,6 +1106,8 @@ ROM_START( alsuncc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_alsuna_led_cc1.xc.dec.bin", 0x001000, 0x04e804, CRC(b8944126) SHA1(ac23331bd1673316299a80d6f6d377da22e80cbd) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Alsuna.bin", 0x000000, 0x200000, CRC(c18bf1d3) SHA1(7f448524af421759dc140d098b7b5067e246481d) )
 ROM_END
 
 ROM_START( azzurcc1 )
@@ -1137,6 +1143,8 @@ ROM_START( charlyc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_charly_d12_c1.xc.dec.bin", 0x001000, 0x053804, CRC(99317026) SHA1(3cfef27f0274602b854b5730447d47f57796f0a9) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Charly.bin", 0x000000, 0x200000, CRC(42332375) SHA1(50e97129cb4a8dceb9eaccc2faa9c709e5145efd) )
 ROM_END
 
 ROM_START( charlcc1 )
@@ -1144,6 +1152,8 @@ ROM_START( charlcc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_charly_d12_cc1.xc.dec.bin", 0x001000, 0x058404, CRC(3844d5e2) SHA1(171d5afb53b3a04f3b7c3bfb3e2012fa202effd5) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Charly.bin", 0x000000, 0x200000, CRC(42332375) SHA1(50e97129cb4a8dceb9eaccc2faa9c709e5145efd) )
 ROM_END
 
 ROM_START( dorocc1 )
@@ -1151,6 +1161,8 @@ ROM_START( dorocc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_doro_d12_cc1.xc.dec.bin", 0x001000, 0x062804, CRC(5afd56eb) SHA1(3432033e75048f34f5c3ec06dd8b2cbfe0e4a859) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Doro.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( euroccc1 )
@@ -1158,6 +1170,8 @@ ROM_START( euroccc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_euro_cup_d12_cc1.xc.dec.bin", 0x001000, 0x068004, CRC(0eb073e2) SHA1(7bc2153016c01daab6af1c4f44b5f64e32244e73) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Euro Cup.bin", 0x000000, 0x200000, CRC(c4dbc7db) SHA1(8dc62c4956a8f0c59a980f4ffafed7149432e053) )
 ROM_END
 
 ROM_START( eurosec2 )
@@ -1165,6 +1179,8 @@ ROM_START( eurosec2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_eurostar_ec2.xc.dec.bin", 0x001000, 0x049804, CRC(f221eed7) SHA1(4041de62c52d4753d9ba93476b85cd7fc9b79d0a) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Euro Star.bin", 0x000000, 0x200000, CRC(439efe55) SHA1(77c6bedf387109d0e64cede21bc8310be2cc8e87) )
 ROM_END
 
 ROM_START( goldcuc3 )
@@ -1179,6 +1195,8 @@ ROM_START( goldccc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_gold_cup_led_cc1.xc.dec.bin", 0x001000, 0x051004, CRC(08bdc059) SHA1(481754e700af75ae62aab89697f950fde8703b33) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Gold Cup Led.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( goldpoc1 )
@@ -1186,6 +1204,8 @@ ROM_START( goldpoc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_goldpokal_d12_c1.xc.dec.bin", 0x001000, 0x05d404, CRC(57391233) SHA1(6e797e59aa450c912b287cc9370a50230a49ac94) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Gold Pokal.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( goldpoc2 )
@@ -1193,6 +1213,8 @@ ROM_START( goldpoc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_goldpokal_d12_c2.xc.dec.bin", 0x001000, 0x05b404, CRC(0a2aeb60) SHA1(775d049f19f479752fc75d0cf58013658cb8f192) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Gold Pokal.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( jackj183 )
@@ -1200,6 +1222,8 @@ ROM_START( jackj183 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_jackpot_c_j1.83.xc.dec.bin", 0x001000, 0x044004, CRC(b999f1dc) SHA1(bef4d9f4b79900ca387a302ef38ee22ed0132612) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Jackpot.bin", 0x000000, 0x200000, CRC(a318289a) SHA1(1b9d61fbc63019d41926d5efbaf1713fd2034a9d) )
 ROM_END
 
 ROM_START( jackpj11 )
@@ -1207,6 +1231,8 @@ ROM_START( jackpj11 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_jackpot_sl._j1.1.xc.dec.bin", 0x001000, 0x03b804, CRC(364b4faf) SHA1(5433b075dd86cfa871fc1a4185bb1baac8c10378) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Jackpot.bin", 0x000000, 0x200000, CRC(a318289a) SHA1(1b9d61fbc63019d41926d5efbaf1713fd2034a9d) )
 ROM_END
 
 ROM_START( lasercc2 )
@@ -1214,6 +1240,8 @@ ROM_START( lasercc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_laser_d12_cc2.xc.dec.bin", 0x001000, 0x06cc04, CRC(078ce0c7) SHA1(42f64fda0a03c613018ae6998e34da8d0b33b1ba) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Laser.bin", 0x000000, 0x200000, CRC(a8d6deb7) SHA1(310dcffef046b97e17a00ebf79247e022c60867e) )
 ROM_END
 
 ROM_START( lasercc4 )
@@ -1221,6 +1249,8 @@ ROM_START( lasercc4 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_laser_d12_cc4.xc.dec.bin", 0x001000, 0x06c404, CRC(130206f9) SHA1(d57586eade10e7d221f5c4fba9cb78258fce25f0) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Laser.bin", 0x000000, 0x200000, CRC(a8d6deb7) SHA1(310dcffef046b97e17a00ebf79247e022c60867e) )
 ROM_END
 
 ROM_START( luckycc5 )
@@ -1242,6 +1272,8 @@ ROM_START( mistrcc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_mistral_d12_cc2.xc.dec.bin", 0x001000, 0x06bc04, CRC(99562e5e) SHA1(cc097037fcbed0128fd9559c95eb7ff3e852e42e) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Merkur Mistral.bin", 0x000000, 0x200000, CRC(1def5842) SHA1(c30058a1cafb12bf880b2666bfed1ac776e37c6d) )
 ROM_END
 
 ROM_START( mistrcc3 )
@@ -1249,6 +1281,8 @@ ROM_START( mistrcc3 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_mistral_d12_cc3.xc.dec.bin", 0x001000, 0x06a804, CRC(4dbd2cc3) SHA1(50cc50c9ec89ba29a035ce6ef3a0583909b2f808) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Merkur Mistral.bin", 0x000000, 0x200000, CRC(1def5842) SHA1(c30058a1cafb12bf880b2666bfed1ac776e37c6d) )
 ROM_END
 
 ROM_START( orcac2 )
@@ -1263,6 +1297,8 @@ ROM_START( rondocc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_rondo_d12_cc1.xc.dec.bin", 0x001000, 0x06d804, CRC(129a803f) SHA1(3bf77bf236caeae47f8a58642eff78ef402823a8) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Rondo.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( rondocc2 )
@@ -1270,6 +1306,8 @@ ROM_START( rondocc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_rondo_d12_cc2.xc.dec.bin", 0x001000, 0x06c804, CRC(00423751) SHA1(5244edfc53a77cc2fc5bb9a93f7ba7d4829bd62b) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Rondo.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( stixxc3 )
@@ -1277,6 +1315,8 @@ ROM_START( stixxc3 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_stixx_c3.xc.dec.bin", 0x001000, 0x04bc04, CRC(334b76b8) SHA1(dd25148ed31d6bb66362b5804546807c0f41a952) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Stixx.bin", 0x000000, 0x200000, CRC(7800c898) SHA1(17449ff3ffd92d468db9503d57a0b4d301e5c90c) )
 ROM_END
 
 ROM_START( stratoc1 )
@@ -1284,6 +1324,8 @@ ROM_START( stratoc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_stratos_c1.xc.dec.bin", 0x001000, 0x049c04, CRC(a1973e05) SHA1(303559087d82730a9f08c6ddb128f2dbbd0ba521) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Stratos.bin", 0x000000, 0x200000, CRC(a368a1e9) SHA1(fa02118596e4c60676de3193b517d9040f3a20f2) )
 ROM_END
 
 ROM_START( sledc1 )
@@ -1291,6 +1333,8 @@ ROM_START( sledc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_stratos_led_c1.xc.dec.bin", 0x001000, 0x04a004, CRC(0ee56387) SHA1(08fc8f75c9d081e9dd76240faba49ff1d7412ef6) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Stratos.bin", 0x000000, 0x200000, CRC(a368a1e9) SHA1(fa02118596e4c60676de3193b517d9040f3a20f2) )
 ROM_END
 
 ROM_START( thundcc1 )
@@ -1298,6 +1342,8 @@ ROM_START( thundcc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_thunder_d12_cc1.xc.dec.bin", 0x001000, 0x068404, CRC(956e5caa) SHA1(ea2e100a8c42239aaf8defd002967755ccfe3382) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Thunder.bin", 0x000000, 0x200000, CRC(aa1ab6df) SHA1(41157352893bf65e12624b9a03d28a9a45461d97) )
 ROM_END
 
 ROM_START( top18cc2 )
@@ -1319,6 +1365,8 @@ ROM_START( tornacc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_tornado_d12_cc1.xc.dec.bin", 0x001000, 0x06e004, CRC(9005076b) SHA1(44dc160b23962f047e44e16a03622c2f84348e13) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Tornado.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( towersc1 )
@@ -1333,6 +1381,8 @@ ROM_START( worldcc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_worldcup_d12_cc1.xc.dec.bin", 0x001000, 0x06b804, CRC(5969257e) SHA1(4d4e02b2eb087b0627bba1d247bffa0a46aee0a8) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "World Cup.bin", 0x000000, 0x200000, CRC(c19dad9d) SHA1(66140d53220f76d81abb4f90e5f9c2ac340c1114) )
 ROM_END
 
 ROM_START( xxlc2 )
@@ -1340,6 +1390,8 @@ ROM_START( xxlc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_xxl_d12_c2.xc.dec.bin", 0x001000, 0x05e404, CRC(258ba676) SHA1(f05c851001c6282f58eb0e3e7373db94dfc7a783) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "XXL.bin", 0x000000, 0x200000, CRC(80490f1d) SHA1(42809573e5749a27239b973ddbfd9ff5f3e08290) )
 ROM_END
 
 ROM_START( xxlsupc1 )
@@ -1347,6 +1399,8 @@ ROM_START( xxlsupc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "merkur_xxl_super_d12_c1.xc.dec.bin", 0x001000, 0x05f004, CRC(31a01dee) SHA1(814876f72e5ce6604c577875eeaa7835c6ff79c9) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "XXL Super.bin", 0x000000, 0x200000, CRC(f3565006) SHA1(e5920b0ad96df82a05d8b6f159f7f3dfe4404c9e) )
 ROM_END
 
 ROM_START( miamicc1 )
@@ -1396,6 +1450,8 @@ ROM_START( nextgec3 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "next_generation_12_c3.xc.dec.bin", 0x001000, 0x050004, CRC(6a41ff2a) SHA1(264144c8a678242d5a0972e8977515c58fa9762f) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Next Generation.bin", 0x000000, 0x200000, CRC(1fd65439) SHA1(ea6f9957ea8cfbe8b07f26d513ec698a1840b28d) )
 ROM_END
 
 ROM_START( oceancc1 )
@@ -1452,6 +1508,8 @@ ROM_START( playerc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "players_inn_c1.xc.dec.bin", 0x001000, 0x06f004, CRC(3573d7c9) SHA1(639202780a43a1d8b5dca24f2927a3780fce43e8) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Players Inn.bin", 0x000000, 0x200000, CRC(c45731e4) SHA1(f65260b692282d4bd500c794069ff5cf8cfa3ed5) )
 ROM_END
 
 ROM_START( playerc2 )
@@ -1459,6 +1517,8 @@ ROM_START( playerc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "players_inn_c2_.xc.dec.bin", 0x001000, 0x06f804, CRC(f848a876) SHA1(6ff69f6254e82ab89e401c06d57889bb1221bf59) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Players Inn.bin", 0x000000, 0x200000, CRC(c45731e4) SHA1(f65260b692282d4bd500c794069ff5cf8cfa3ed5) )
 ROM_END
 
 ROM_START( pokerpc1 )
@@ -1494,6 +1554,8 @@ ROM_START( primaec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "prima_vera_g_ec1.xc.dec.bin", 0x001000, 0x047404, CRC(1e15ca4f) SHA1(253512c341307af6f67047e08991073d53cd8fc9) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Prima Vera G.bin", 0x000000, 0x200000, CRC(c4f946e8) SHA1(fc19682961734b014ad44e6fd09c486d3780736b) )
 ROM_END
 
 ROM_START( quicke36 )
@@ -1501,6 +1563,9 @@ ROM_START( quicke36 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "quick-bingo_d_e3.6.xc.dec.bin", 0x001000, 0x037c04, CRC(f62cb578) SHA1(94cd0a17a591a9e72f115960747fe9d77d06ff84) )
+
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Bingo.bin", 0x000000, 0x200000, CRC(d4da0043) SHA1(f3940e1dd626c8e7b1cb89043929c64e816692ed) )
 ROM_END
 
 ROM_START( rainbcc1 )
@@ -1508,6 +1573,8 @@ ROM_START( rainbcc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "rainbow_d12_cc1.xc.dec.bin", 0x001000, 0x068804, CRC(89377438) SHA1(dd0a394efb7fe46e0f2eda1ccdd227997fec8e71) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Rainbow.bin", 0x000000, 0x200000, CRC(acf751a3) SHA1(d51ee32ec097c2819637f337b3eeb7023519a28f) )
 ROM_END
 
 ROM_START( rodeoec1 )
@@ -1522,6 +1589,8 @@ ROM_START( samec2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "sam_12_ec2.xc.dec.bin", 0x001000, 0x04b404, CRC(4f6f6eb8) SHA1(befe4e812035a089921db75696f302f077129cbd) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Mega Sam.bin", 0x000000, 0x200000, CRC(bafb4a59) SHA1(ede3b70381b15c5e7f6d5177ce1e4a1ddc863cd4) )
 ROM_END
 
 ROM_START( saphiec2 )
@@ -1536,6 +1605,8 @@ ROM_START( scirocc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "scirocco_d12_cc1.xc.dec.bin", 0x001000, 0x06b804, CRC(2c320b86) SHA1(991f78f8ae4544a15dd0d7e5c295e4774c4e515f) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Scirocco.bin", 0x000000, 0x200000, CRC(a9923e3f) SHA1(b7f123efc0a32d67c94da366e7f417c55367b5d9) )
 ROM_END
 
 ROM_START( scirocc2 )
@@ -1543,6 +1614,8 @@ ROM_START( scirocc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "scirocco_d12_cc2.xc.dec.bin", 0x001000, 0x06c404, CRC(7ab51ecb) SHA1(35c104fbb90f659ad602930bbeafaa9c9b5888eb) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Scirocco.bin", 0x000000, 0x200000, CRC(a9923e3f) SHA1(b7f123efc0a32d67c94da366e7f417c55367b5d9) )
 ROM_END
 
 ROM_START( sektodc3 )
@@ -1557,6 +1630,8 @@ ROM_START( sharkc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "shark_d12_c2.xc.dec.bin", 0x001000, 0x064004, CRC(c2649af5) SHA1(bf852e6a3253c1a6ba42f43f74bcf3dd6f1729f2) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Shark.bin", 0x000000, 0x200000, CRC(0e87d7e5) SHA1(cb5831849abb70820477ba68bbb1648e71dbca64) )
 ROM_END
 
 ROM_START( siriucc2 )
@@ -1592,6 +1667,8 @@ ROM_START( sgec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "sonnenfuerst_g_ec1.xc.dec.bin", 0x001000, 0x049404, CRC(bfc22e62) SHA1(e773c6aa88928d95e425a2ba64bafb7e812c795b) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Sonnenfürst G.bin", 0x000000, 0x200000, CRC(a48e7591) SHA1(850fb964b046ecd688c9c6330609b1f135cb2e4d) )
 ROM_END
 
 ROM_START( sonneec2 )
@@ -1599,6 +1676,8 @@ ROM_START( sonneec2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "sonnenfuerst_g_ec2.xc.dec.bin", 0x001000, 0x049804, CRC(696be740) SHA1(6c6773fd509f0e2c9fc5451f7f0240c3318c11ec) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Sonnenfürst G.bin", 0x000000, 0x200000, CRC(a48e7591) SHA1(850fb964b046ecd688c9c6330609b1f135cb2e4d) )
 ROM_END
 
 ROM_START( spaceec2 )
@@ -1641,6 +1720,8 @@ ROM_START( supercc3 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "super_taifun_d12_cc3.xc.dec.bin", 0x001000, 0x068c04, CRC(c6863c8c) SHA1(dfa966ecd8d6d4510258cf689c234e72c3b9e844) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Taifun.bin", 0x000000, 0x200000, CRC(16779c3a) SHA1(3ca50c0d82f8f0bbc31a452336527f073f03dee4) )
 ROM_END
 
 ROM_START( taifucc1 )
@@ -1648,6 +1729,8 @@ ROM_START( taifucc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "taifun_12_cc1.xc.dec.bin", 0x001000, 0x052804, CRC(d6c0b12c) SHA1(ce35daa0739b91f71114212c2e554515d487154f) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Taifun.bin", 0x000000, 0x200000, CRC(16779c3a) SHA1(3ca50c0d82f8f0bbc31a452336527f073f03dee4) )
 ROM_END
 
 ROM_START( taifunc2 )
@@ -1655,6 +1738,8 @@ ROM_START( taifunc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "taifun_c2.xc.dec.bin", 0x001000, 0x04d804, CRC(ba1060da) SHA1(38d5556118cecbe1b1e049d3900dfb51949892ca) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Taifun.bin", 0x000000, 0x200000, CRC(16779c3a) SHA1(3ca50c0d82f8f0bbc31a452336527f073f03dee4) )
 ROM_END
 
 ROM_START( taifunc1 )
@@ -1662,6 +1747,8 @@ ROM_START( taifunc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "taifun_quick_d12_c1.xc.dec.bin", 0x001000, 0x04dc04, CRC(a724e33b) SHA1(e9b13cef2f6bfe2fdddb29dd2eda042197092891) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Taifun.bin", 0x000000, 0x200000, CRC(16779c3a) SHA1(3ca50c0d82f8f0bbc31a452336527f073f03dee4) )
 ROM_END
 
 ROM_START( tquickc2 )
@@ -1669,6 +1756,8 @@ ROM_START( tquickc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "taifun_quick_d12_c2.xc.dec.bin", 0x001000, 0x04cc04, CRC(def8169c) SHA1(3feafb551a5e9ffddfcfde62825340a358e79404) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Taifun.bin", 0x000000, 0x200000, CRC(16779c3a) SHA1(3ca50c0d82f8f0bbc31a452336527f073f03dee4) )
 ROM_END
 
 ROM_START( tquiccc1 )
@@ -1676,6 +1765,8 @@ ROM_START( tquiccc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "taifun_quick_d12_cc1.xc.dec.bin", 0x001000, 0x052804, CRC(102e79b9) SHA1(8b71009b867c390fa83cbecbf64b5cd91775d361) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Taifun.bin", 0x000000, 0x200000, CRC(16779c3a) SHA1(3ca50c0d82f8f0bbc31a452336527f073f03dee4) )
 ROM_END
 
 ROM_START( texascc3 )
@@ -1697,6 +1788,8 @@ ROM_START( thundec1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "thunder d12 c1.xc.dec.bin", 0x001000, 0x064404, CRC(7d1ce95d) SHA1(ee85a567285cb06ee48720966dc16e6ace667f51) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Thunder.bin", 0x000000, 0x200000, CRC(aa1ab6df) SHA1(41157352893bf65e12624b9a03d28a9a45461d97) )
 ROM_END
 
 ROM_START( tooorcc3 )
@@ -1760,6 +1853,8 @@ ROM_START( twistcc1 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "twist_d12_cc1.xc.dec.bin", 0x001000, 0x06b004, CRC(a022ccc3) SHA1(55ebc12611f51047d546d9a3a6cb73db835d5a1e) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Twist.bin", 0x000000, 0x200000, CRC(b68392dc) SHA1(d9ff445c9380636c5bdef1862ee8ffb023b6085c) )
 ROM_END
 
 ROM_START( twistcc2 )
@@ -1767,6 +1862,8 @@ ROM_START( twistcc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "twist_d12_cc2.xc.dec.bin", 0x001000, 0x069c04, CRC(20ac597f) SHA1(43fd26dc0f7784e1fae05f11e30264504dffa1b7) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Twist.bin", 0x000000, 0x200000, CRC(b68392dc) SHA1(d9ff445c9380636c5bdef1862ee8ffb023b6085c) )
 ROM_END
 
 ROM_START( wildwcc2 )
@@ -1802,6 +1899,8 @@ ROM_START( worldcc2 )
 	ROM_LOAD( "loader_rote.bin", 0x000400, 0x000bc0, CRC(6f6a4f49) SHA1(fd2ec05d52aeea588edcf6e22c7f6bc6dfb8d0d1) )
 	ROM_LOAD( "eeprom_512kb_at90s1200.bin", 0x000fc0, 0x000040, CRC(900fa426) SHA1(386b562b827665273fbc251f7c212651fff8c315) )
 	ROM_LOAD( "world_cup_c2_.xc.dec.bin", 0x001000, 0x04c804, CRC(64657d54) SHA1(c83a2f1c2c1fb88084807b7528c4970bf2d62671) )
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "World Cup.bin", 0x000000, 0x200000, CRC(c19dad9d) SHA1(66140d53220f76d81abb4f90e5f9c2ac340c1114) )
 ROM_END
 
 } // anonymous namespace
@@ -1811,127 +1910,127 @@ GAMEL( 1999, bravoe3,   0, db512, db512, datenbank_state, empty_init, ROT0, "Meg
 GAMEL( 1999, bravoh1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Bravo H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, brisant,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Brisant",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, olympec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Olymp 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2000, bungeec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Bungee EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2000, jackj183,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot C J1.83", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2000, jackpj11,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot SL. J1.1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2000, bungeec2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Bungee EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2000, jackj183,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot C J1.83", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2000, jackpj11,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot SL. J1.1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, jokerec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, saphiec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Saphir Euro EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, turboec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Turbo Sunny 12 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, turboec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Turbo-Sunny 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2000, xe1,       0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-X E1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2000, xe1,       0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-X E1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, 2000ec1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur 2000 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, alsunac1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, alsuncc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, alsunec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Alsuna EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, alsunac1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, alsuncc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, alsunec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Alsuna EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, annotec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Anno Tobak G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, casteec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Castell EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, eurosec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Eurostar EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, eurosec2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Eurostar EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, focusec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Focus EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, garanec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Garant G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, goldccc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, garanec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Garant G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, goldccc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, goldcuc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, goldcuc4,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup C4", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, happyec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, happyh1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, happyec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, happyh1,   0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, highlec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Highlight Winner EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, jokergc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker G C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, jokerhe1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker Herz As E1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, palacec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Palace EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, playerc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, playerc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, primaec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Prima Vera G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, playerc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, playerc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, primaec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Prima Vera G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, rodeoec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Rodeo G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, samec2,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Sam 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, samec2,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Sam 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, sektodc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sekt oder Selters C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, sgec1,     0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, sgec1,     0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, sonneec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfreaks EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, sonneec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, sonneec2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, spaceec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Space Star EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, superah1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Action H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, superec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Action EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, superje1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Jolli E1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, taifucc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun 12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, taifunc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, taifunc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, taifucc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun 12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, taifunc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, taifunc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, tdiscec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Turbo Disc EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, tquiccc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, tquickc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, tquiccc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, tquickc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, trgec1,    0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Tuning Rio G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, triplec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Triple Poker EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, tripleh1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Triple Poker H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, trojaec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Troja EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, tuninec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Tuning Mallorca EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, worldcc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "World Cup C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, xec1,      0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-X 12 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, 5000c3,    0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur 5000 12 C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, charlcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Charly D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, charlyc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Charly D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, dynastc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Dynasty 12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, goldenc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Golden Fight D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, goldpoc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Goldpokal D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, goldpoc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Goldpokal D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, worldcc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "World Cup C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, xec1,      0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-X 12 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, 5000c3,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur 5000 12 C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, charlcc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Charly D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, charlyc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Charly D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, dynastc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Dynasty 12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, goldenc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Golden Fight D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, goldpoc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Goldpokal D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, goldpoc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Goldpokal D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, jokerhc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker Herz As C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, lifec2,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Life 12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, mega199l,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega199 LED", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, mega19c1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega199 12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, lifec2,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Life 12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, mega199l,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega199 LED", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, mega19c1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega199 12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, pokerpc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Poker Pot C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, pokerpc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Poker Pot C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, powerhc6,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Power Herz As C6", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, quicke36,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Quick-Bingo D E3.6", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, sledc1,    0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, stratoc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, quicke36,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Quick-Bingo D E3.6", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, sledc1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, stratoc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, strikec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Strike 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, xec2,      0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega X EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, xxlc2,     0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur XXL D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, zackc1,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Zack D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, aircc1,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Air D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, xec2,      0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega X EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, xxlc2,     0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur XXL D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, zackc1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Zack D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, aircc1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Air D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, azzurcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Azzuro D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, bluebac2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Blue Ball 12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, bluebac2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Blue Ball 12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, bobbycc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Bobby D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, chilicc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Chili D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, chilicc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Chili D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, denvecc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Denver D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, denverc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Denver D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, dorocc1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Doro D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, goldscc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Gold Star D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, ladyblc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Lady Blue Quick D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, lifec1,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Life C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, mistrcc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Mistral D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, mistrcc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Mistral D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, nextgec3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Next Generation 12 C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, chilicc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Chili D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, chilicc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Chili D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, denvecc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Denver D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, denverc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Denver D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, dorocc1,   0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Doro D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, goldscc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Gold Star D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, ladyblc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Lady Blue Quick D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, lifec1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Life C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, mistrcc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Mistral D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, mistrcc3,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Mistral D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, nextgec3,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Next Generation 12 C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, orcac2,    0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Orca D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, pancc1,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Pan D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, pancc2,    0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Pan D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, pancc1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Pan D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, pancc2,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Pan D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, pokercc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Poker Star D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, rainbcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Rainbow D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, rondocc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Rondo D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, rondocc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Rondo D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, sharkc2,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Shark D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, stixxc3,   0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stixx C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, thundcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Thunder D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, thundec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Thunder D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, tornacc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Tornado D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, rainbcc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Rainbow D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, rondocc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Rondo D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, rondocc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Rondo D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, sharkc2,   0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Shark D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, stixxc3,   0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stixx C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, thundcc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Thunder D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, thundec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Thunder D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, tornacc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Tornado D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, towersc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Towers D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, xxlsupc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur XXL Super D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, zackcc1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Zack D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, zackcc2,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Zack D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, xxlsupc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur XXL Super D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, zackcc1,   0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Zack D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, zackcc2,   0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Zack D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, asiasun,   0, funland, db512, datenbank_state, empty_init, ROT0, "Stella",   "Asian Sun",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2004, brillcc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Brillant D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, brillcc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Brillant D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, diegocc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Diego D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, diegocc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Diego D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, egyptfun,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Egypt Fun", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2004, euroccc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Euro Cup D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2004, euroccc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Eurocup CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2004, ghostcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Ghost D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, euroccc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Euro Cup D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, euroccc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Eurocup CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, ghostcc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Ghost D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, glueccc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Glueckauf D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, kaisecc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Kaiser Spiele", "Kaiser Cool D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2004, kmagicc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Kaiser Spiele", "Kaiser Magier D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, kmagicc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Kaiser Spiele", "Kaiser Magier D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, mexiccc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Mexico D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, miamicc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Miami D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, oceancc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Ocean D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, oceancc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Ocean D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2004, roadcc1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Road D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2004, supercc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Taifun D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2004, supercc3,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Taifun D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, adp100c2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "ADP 1002 - New Star Jackpot C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, beamecc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Beamer CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, bluepcc4,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Blue Power D12 CC4", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
@@ -1946,11 +2045,11 @@ GAMEL( 2005, cinemcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Meg
 GAMEL( 2005, crococc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Croco D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, dublicc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Dublin D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, dublicc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Dublin D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, impulcc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Kaiser Spiele", "Impuls 100 D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, impulcc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Kaiser Spiele", "Impuls 100 D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, kaisecc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Kaiser Spiele", "Kaiser Bon Bon D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, kaisecc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Kaiser Spiele", "Kaiser Bon Bon D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, lasercc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Laser D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, lasercc4,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Laser D12 CC4", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, lasercc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Laser D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, lasercc4,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Laser D12 CC4", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, luckycc5,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Lucky Star D12 CC5", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, luckycc6,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Lucky Star D12 CC6", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, mosqucc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Mosquito CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
@@ -1958,17 +2057,17 @@ GAMEL( 2005, okta1cc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Meg
 GAMEL( 2005, okta1cc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Okta 150 D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, peppecc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Pepper D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, roadcc3,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Road D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, scirocc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Scirocco D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, scirocc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Scirocco D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, scirocc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Scirocco D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, scirocc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Scirocco D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, texascc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Texas D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, texascc4,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Texas D12 CC4", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, top18cc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Top 180 D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, top18cc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Top 180 D12 CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, twistcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Twist D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, twistcc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Twist D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, twistcc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Twist D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, twistcc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Twist D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, winnecc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Winner Super Quick D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2005, winnecc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Winner Super Quick D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2005, worldcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Worldcup D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2005, worldcc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Worldcup D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2006, crisscc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Criss Cross CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2006, miamicc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Miami D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2006, newwicc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "New Winner CC3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )

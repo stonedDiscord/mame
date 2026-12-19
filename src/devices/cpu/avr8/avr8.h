@@ -1307,6 +1307,33 @@ DECLARE_DEVICE_TYPE(ATMEGA1284, atmega1284_device)
 DECLARE_DEVICE_TYPE(ATMEGA1280, atmega1280_device)
 DECLARE_DEVICE_TYPE(ATMEGA2560, atmega2560_device)
 
+DECLARE_DEVICE_TYPE(AT90S2313, at90s2313_device)
+
+class at90s2313_device : public avr8_device<2>
+{
+public:
+	at90s2313_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
+
+protected:
+	virtual u8 vector_size_in_words() const override { return 1; }
+	virtual u8 eearh_mask() const override { return 0; }
+	virtual const interrupt_condition *interrupt_conditions() override;
+
+private:
+	void internal_map(address_map &map) ATTR_COLD;
+
+	template <unsigned Register> u8 reg_r() { return m_r[Register]; }
+	template <unsigned Register> void reg_w(u8 data) { m_r[Register] = data; }
+	void eear_w(u8 data) { m_r[EEARL] = data & 0x7f; }
+	void mcucr_w(u8 data);
+	void gimsk_w(u8 data);
+	u8 gifr_r() { return m_r[EIFR] << 6; }
+	void gifr_w(u8 data) { eifr_w(data >> 6); }
+	void timsk_w(u8 data);
+	u8 tifr_r();
+	void tifr_w(u8 data);
+};
+
 // ======================> atmega88_device
 
 class atmega88_device : public avr8_device<3>

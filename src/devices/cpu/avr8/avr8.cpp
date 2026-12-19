@@ -512,6 +512,7 @@ enum
 //  DEVICE INTERFACE
 //**************************************************************************
 
+DEFINE_DEVICE_TYPE(AT90S2313, at90s2313_device, "at90s2313", "Atmel AT90S2313")
 DEFINE_DEVICE_TYPE(ATMEGA88,   atmega88_device,   "atmega88",   "Atmel ATmega88")
 DEFINE_DEVICE_TYPE(ATMEGA168,  atmega168_device,  "atmega168",  "Atmel ATmega168")
 DEFINE_DEVICE_TYPE(ATMEGA328,  atmega328_device,  "atmega328",  "Atmel ATmega328")
@@ -644,6 +645,104 @@ void avr8_device<NumTimers>::base_internal_map(address_map &map)
 	map(0x00c0, 0x00c0).w(FUNC(avr8_device::ucsr0a_w));
 	map(0x00c1, 0x00c1).w(FUNC(avr8_device::ucsr0b_w));
 	map(0x00c2, 0x00c2).w(FUNC(avr8_device::ucsr0c_w));
+}
+
+at90s2313_device::at90s2313_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock)
+	: avr8_device<2>(mconfig, tag, owner, clock, AT90S2313, 0x03ff, address_map_constructor(FUNC(at90s2313_device::internal_map), this))
+{
+}
+
+void at90s2313_device::internal_map(address_map &map)
+{
+	// Keep the core's register storage separate from the SRAM at 0x60.
+	map(0x0000, 0x01ff).ram().share(m_r);
+	map(0x0020, 0x005c).unmaprw();
+	map(0x0030, 0x0030).r(FUNC(at90s2313_device::pin_r<GPIOD>));
+	map(0x0031, 0x0031).rw(FUNC(at90s2313_device::reg_r<DDRD>), FUNC(at90s2313_device::ddr_w<GPIOD>));
+	map(0x0032, 0x0032).rw(FUNC(at90s2313_device::gpio_r<GPIOD>), FUNC(at90s2313_device::port_w<GPIOD>));
+	map(0x0036, 0x0036).r(FUNC(at90s2313_device::pin_r<GPIOB>));
+	map(0x0037, 0x0037).rw(FUNC(at90s2313_device::reg_r<DDRB>), FUNC(at90s2313_device::ddr_w<GPIOB>));
+	map(0x0038, 0x0038).rw(FUNC(at90s2313_device::gpio_r<GPIOB>), FUNC(at90s2313_device::port_w<GPIOB>));
+	map(0x003c, 0x003c).rw(FUNC(at90s2313_device::reg_r<EECR>), FUNC(at90s2313_device::eecr_w));
+	map(0x003d, 0x003d).rw(FUNC(at90s2313_device::reg_r<EEDR>), FUNC(at90s2313_device::reg_w<EEDR>));
+	map(0x003e, 0x003e).rw(FUNC(at90s2313_device::reg_r<EEARL>), FUNC(at90s2313_device::eear_w));
+	map(0x0041, 0x0041).rw(FUNC(at90s2313_device::reg_r<WDTCSR>), FUNC(at90s2313_device::wdtcsr_w));
+	map(0x0044, 0x0044).rw(FUNC(at90s2313_device::reg_r<ICR1L>), FUNC(at90s2313_device::icr1l_w));
+	map(0x0045, 0x0045).rw(FUNC(at90s2313_device::reg_r<ICR1H>), FUNC(at90s2313_device::icr1h_w));
+	map(0x004a, 0x004a).rw(FUNC(at90s2313_device::reg_r<OCR1AL>), FUNC(at90s2313_device::ocr1al_w));
+	map(0x004b, 0x004b).rw(FUNC(at90s2313_device::reg_r<OCR1AH>), FUNC(at90s2313_device::ocr1ah_w));
+	map(0x004c, 0x004c).rw(FUNC(at90s2313_device::reg_r<TCNT1L>), FUNC(at90s2313_device::reg_w<TCNT1L>));
+	map(0x004d, 0x004d).rw(FUNC(at90s2313_device::reg_r<TCNT1H>), FUNC(at90s2313_device::reg_w<TCNT1H>));
+	map(0x004e, 0x004e).rw(FUNC(at90s2313_device::reg_r<TCCR1B>), FUNC(at90s2313_device::tccr1b_w));
+	map(0x004f, 0x004f).rw(FUNC(at90s2313_device::reg_r<TCCR1A>), FUNC(at90s2313_device::tccr1a_w));
+	map(0x0052, 0x0052).rw(FUNC(at90s2313_device::reg_r<TCNT0>), FUNC(at90s2313_device::reg_w<TCNT0>));
+	map(0x0053, 0x0053).rw(FUNC(at90s2313_device::reg_r<TCCR0B>), FUNC(at90s2313_device::tccr0b_w));
+	map(0x0055, 0x0055).rw(FUNC(at90s2313_device::reg_r<MCUCR>), FUNC(at90s2313_device::mcucr_w));
+	map(0x0058, 0x0058).rw(FUNC(at90s2313_device::tifr_r), FUNC(at90s2313_device::tifr_w));
+	map(0x0059, 0x0059).rw(FUNC(at90s2313_device::reg_r<0x59>), FUNC(at90s2313_device::timsk_w));
+	map(0x005a, 0x005a).rw(FUNC(at90s2313_device::gifr_r), FUNC(at90s2313_device::gifr_w));
+	map(0x005b, 0x005b).rw(FUNC(at90s2313_device::reg_r<0x5b>), FUNC(at90s2313_device::gimsk_w));
+	map(0x0060, 0x00df).ram();
+	map(0x00e0, 0x01ff).unmaprw();
+}
+
+const avr8_base_device::interrupt_condition *at90s2313_device::interrupt_conditions()
+{
+	static const interrupt_condition conditions[] =
+	{
+		{ INTIDX_INT0,  1, EIMSK,  0x01, EIFR,  0x01 },
+		{ INTIDX_INT1,  2, EIMSK,  0x02, EIFR,  0x02 },
+		{ INTIDX_ICF1,  3, TIMSK1, TIMSK1_ICIE1_MASK,  TIFR1, TIFR1_ICF1_MASK },
+		{ INTIDX_OCF1A, 4, TIMSK1, TIMSK1_OCIE1A_MASK, TIFR1, TIFR1_OCF1A_MASK },
+		{ INTIDX_TOV1,  5, TIMSK1, TIMSK1_TOIE1_MASK,  TIFR1, TIFR1_TOV1_MASK },
+		{ INTIDX_TOV0,  6, TIMSK0, TIMSK0_TOIE0_MASK,  TIFR0, TIFR0_TOV0_MASK },
+		{}
+	};
+	return conditions;
+}
+
+void at90s2313_device::mcucr_w(u8 data)
+{
+	m_r[MCUCR] = data;
+	m_r[EICRA] = data & 0x0f;
+	m_r[SMCR] = BIT(data, 5);
+}
+
+void at90s2313_device::gimsk_w(u8 data)
+{
+	m_r[0x5b] = data & 0xc0;
+	m_r[EIMSK] = data >> 6;
+	set_interrupt_flag(INTIDX_INT0, BIT(m_r[EIMSK] & m_r[EIFR], 0));
+	set_interrupt_flag(INTIDX_INT1, BIT(m_r[EIMSK] & m_r[EIFR], 1));
+}
+
+void at90s2313_device::timsk_w(u8 data)
+{
+	m_r[0x59] = data & 0xca;
+	m_r[TIMSK0] = BIT(data, 1) * TIMSK0_TOIE0_MASK;
+	m_r[TIMSK1] = BIT(data, 7) * TIMSK1_TOIE1_MASK
+		| BIT(data, 6) * TIMSK1_OCIE1A_MASK | BIT(data, 3) * TIMSK1_ICIE1_MASK;
+	for (const int index : { INTIDX_TOV0, INTIDX_TOV1, INTIDX_OCF1A, INTIDX_ICF1 })
+	{
+		const auto &irq = m_int_conditions_table[index];
+		set_interrupt_flag(index, (m_r[irq.m_intreg] & irq.m_intmask) && (m_r[irq.m_regindex] & irq.m_regmask));
+	}
+}
+
+u8 at90s2313_device::tifr_r()
+{
+	return ((m_r[TIFR0] & TIFR0_TOV0_MASK) ? 0x02 : 0)
+		| ((m_r[TIFR1] & TIFR1_TOV1_MASK) ? 0x80 : 0)
+		| ((m_r[TIFR1] & TIFR1_OCF1A_MASK) ? 0x40 : 0)
+		| ((m_r[TIFR1] & TIFR1_ICF1_MASK) ? 0x08 : 0);
+}
+
+void at90s2313_device::tifr_w(u8 data)
+{
+	if (BIT(data, 1)) clear_interrupt(INTIDX_TOV0);
+	if (BIT(data, 7)) clear_interrupt(INTIDX_TOV1);
+	if (BIT(data, 6)) clear_interrupt(INTIDX_OCF1A);
+	if (BIT(data, 3)) clear_interrupt(INTIDX_ICF1);
 }
 
 void atmega88_device::atmega88_internal_map(address_map &map)
@@ -3928,9 +4027,12 @@ void avr8_device<NumTimers>::execute_run()
 			if (m_timer_prescale_count[1] > m_timer_prescale[1])
 				m_timer1_tick();
 
-			m_timer_prescale_count[2]++;
-			if (m_timer_prescale_count[2] > m_timer_prescale[2])
-				m_timer2_tick();
+			if constexpr (NumTimers >= 3)
+			{
+				m_timer_prescale_count[2]++;
+				if (m_timer_prescale_count[2] > m_timer_prescale[2])
+					m_timer2_tick();
+			}
 
 			if (NumTimers > 5)
 			{
@@ -3969,6 +4071,7 @@ template class avr8_device<3>;
 template class avr8_device<6>;
 
 // explicit instantiations so external devices can call pin_w<Port>() to report input pin changes
+template void avr8_device<2>::pin_w<avr8_base_device::GPIOD>(int, int);
 template void avr8_device<3>::pin_w<avr8_base_device::GPIOA>(int, int);
 template void avr8_device<3>::pin_w<avr8_base_device::GPIOB>(int, int);
 template void avr8_device<3>::pin_w<avr8_base_device::GPIOC>(int, int);

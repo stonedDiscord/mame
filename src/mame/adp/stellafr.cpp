@@ -9,6 +9,7 @@ German Fruit Machines / Gambling Machines
 
 
 #include "emu.h"
+#include "soundkarte.h"
 #include "adp_sus.h"
 #include "adp_steuereinheit.h"
 
@@ -42,6 +43,7 @@ public:
 	void sunny(machine_config &config) ATTR_COLD;
 	void sus_tk(machine_config &config) ATTR_COLD;
 	void sus_rtc(machine_config &config) ATTR_COLD;
+	void allfred(machine_config &config) ATTR_COLD;
 
 protected:
 	virtual void machine_start() override ATTR_COLD;
@@ -345,6 +347,12 @@ void stellafr_state::sus_rtc(machine_config &config)
 	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
 }
 
+void stellafr_state::allfred(machine_config &config)
+{
+	sus_rtc(config);
+	ADP_SOUNDKARTE(config, "soundboard");
+}
+
 ROM_START( actionf2 )
 	ROM_REGION16_BE( 0x100000, "maincpu", ROMREGION_ERASEFF )
 	ROM_LOAD16_BYTE( "action_f2_i.u2", 0x00000, 0x10000, CRC(5ebc8fab) SHA1(3a1e9cfab91af6c1096e464777d12b60d2ab7fb8) )
@@ -355,6 +363,9 @@ ROM_START( allfred )
 	ROM_REGION16_BE( 0x100000, "maincpu", ROMREGION_ERASEFF )
 	ROM_LOAD16_BYTE( "allfred_w3_i.u2", 0x00000, 0x80000, CRC(f03bdbef) SHA1(8cd32d80d03842d72b096b469a0ec1be5958a6e4) )
 	ROM_LOAD16_BYTE( "allfred_w3_ii.u6", 0x00001, 0x80000, CRC(2f216373) SHA1(71d713b267c21dc0a4e955f422e7102553d16d30) )
+
+	ROM_REGION( 0x200000, "soundkarte", 0 )
+	ROM_LOAD( "Allfred.bin", 0x000000, 0x200000, CRC(c15d346c) SHA1(1ac0097e161ebfbe4745df41684b6f22b00b2c67) )
 ROM_END
 
 ROM_START( bigjkpot )
@@ -685,7 +696,7 @@ GAMEL(1997, ndiscow1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, R
 GAMEL(1997, nunran,   0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Nun Ran",               MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, optmsw1,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Optimus (W1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, vlogo   , 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Logo (W1)",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1998, allfred,  0,        sus_rtc, stellafr, stellafr_state, empty_init, ROT0, "Stella", "Allfred",               MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1998, allfred,  0,        allfred, stellafr, stellafr_state, empty_init, ROT0, "Stella", "Allfred",               MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, cstliiw1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Castello II (W1)",      MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, glksstrn, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    u8"Glücks-Stern",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, grnadaf1, grnadaw1, sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Granada (F1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
