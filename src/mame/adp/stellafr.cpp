@@ -31,6 +31,7 @@ public:
 	stellafr_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
 		m_steuereinheit(*this, "steuereinheit"),
+		m_soundboard(*this, "soundboard"),
 		m_anzdigit(*this, "anzdigit%u_%u", 0U, 0U),
 		m_anzled(*this, "anzled%u", 0U),
 		m_magnet(*this, "magnet%u", 0U),
@@ -53,6 +54,7 @@ private:
 	static constexpr unsigned DISC_STEPS = 48;
 
 	required_device<adp_steuereinheit_device> m_steuereinheit;
+	optional_device<adp_soundkarte_device> m_soundboard;
 	output_finder<8, 4> m_anzdigit;
 	output_finder<5> m_anzled;
 	output_finder<2> m_magnet;
@@ -62,7 +64,7 @@ private:
 
 	uint8_t m_ma1;
 	uint8_t m_ma2;
-	uint8_t m_me;
+	uint16_t m_me;
 	uint8_t m_data3;
 	uint8_t m_anz1;
 	uint16_t m_mux1;
@@ -75,11 +77,17 @@ private:
 	uint8_t m_seg[4][8]{};
 	bool m_disc_drive = false;
 	uint8_t m_button_shift = 0;
+	uint8_t m_button2_shift = 0;
 	uint8_t m_disc_position[3]{ 8, 24, 40 };
 	uint8_t m_disc_phase[3]{};
 	uint8_t m_disc_sensors = 0;
+	bool m_allfred_cabinet = false;
+	uint16_t m_payout_latch = 0;
+	uint64_t m_payout_eject_ms[4]{};
+	uint8_t m_payout_sensors = 0;
+	uint8_t m_coin_sensors = 0;
 
-	uint8_t mux_r();
+	uint16_t mux_r();
 	void mux_w(uint8_t data);
 	void mux_strobe_w(uint8_t data);
 	void disc_strobe_w(bool enable);
@@ -91,18 +99,18 @@ private:
 };
 
 
-uint8_t stellafr_state::mux_r()
+uint16_t stellafr_state::mux_r()
 {
-	bool li = false;
-	bool emp = false;
+	bool li = BIT(m_payout_sensors, 0);
+	bool emp = BIT(m_coin_sensors, 0);
 	bool ma = BIT(m_disc_sensors, 0);
 	bool st = false;
 	bool t = BIT(m_button_shift, 0);
-	bool t2 = false;
+	bool t2 = BIT(m_button2_shift, 0);
 	bool emp2 = false;
 	bool li2 = false;
 
-	uint8_t data = 0x00;
+	uint16_t data = m_soundboard ? (m_soundboard->data_r() << 8) : 0;
 
 	if (li)   data |= (1 << board::port_u10::U10_OUTLI);
 	if (emp)  data |= (1 << board::port_u10::U10_OUTEMP);
@@ -142,7 +150,8 @@ void stellafr_state::mux_strobe_w(uint8_t data)
 		int const select = BIT(m_mux1, 12, 3);
 		lamps_w(select, m_mux1);
 		// The lamp row decoder inverts the select bits. U3 shifts TS0 first.
-		m_button_shift = m_tasten[7 - select].read_safe(0);
+		if (!m_allfred_cabinet)
+			m_button_shift = m_tasten[7 - select].read_safe(0);
 	}
 	if (enmux2 && !BIT(m_strobe, board::U5_ENMUX2))
 		lamps_w(BIT(m_mux2, 12, 3) + 8, m_mux2);
@@ -153,6 +162,16 @@ void stellafr_state::disc_strobe_w(bool enable)
 {
 	if (enable)
 	{
+		if (m_allfred_cabinet)
+		{
+			// ME bit 9 powers the four ejectors on bits 3-0.
+			if (BIT(m_me, 9))
+				for (unsigned tube = 0; tube < 4; ++tube)
+					if (BIT(m_me & ~m_payout_latch, 3 - tube))
+						m_payout_eject_ms[tube] = machine().time().as_ticks(1000) + 1;
+			m_payout_latch = m_me;
+		}
+
 		// 1MA carries two phase bits per motor, starting at the low end.
 		static constexpr uint8_t phase_number[] = { 0, 1, 3, 2 };
 		for (unsigned disc = 0; disc < 3; ++disc)
@@ -173,6 +192,30 @@ void stellafr_state::disc_strobe_w(bool enable)
 		for (unsigned disc = 0; disc < 3; ++disc)
 			if (m_disc_position[disc] < DISC_STEPS - 4)
 				m_disc_sensors |= 1 << disc;
+		if (m_allfred_cabinet)
+		{
+			// OUTLI reports tube levels in columns 0-3, or the exit
+			// photocells when ME bit 8 selects the exit check.
+			m_payout_sensors = 0x30;
+			if (BIT(m_payout_latch, 8))
+			{
+				u64 const now = machine().time().as_ticks(1000) + 1;
+				for (unsigned tube = 0; tube < 4; ++tube)
+				{
+					if (!m_payout_eject_ms[tube])
+						continue;
+					u64 const elapsed = now - m_payout_eject_ms[tube];
+					if ((elapsed >= 2 && elapsed < 20) || (elapsed >= 150 && elapsed < 170))
+						m_payout_sensors |= 1 << (3 - tube);
+				}
+			}
+			else
+				m_payout_sensors |= 0x0f; // cabinet with stocked tubes
+			m_coin_sensors = 0x3f; // parallel coin validator outputs, idle high
+			u16 const keys = m_tasten[BIT(~m_mux1, 12, 3)].read_safe(0xffff);
+			m_button_shift = u8(keys);
+			m_button2_shift = keys >> 8;
+		}
 	}
 }
 
@@ -218,7 +261,10 @@ void stellafr_state::anz_strobe()
 void stellafr_state::mux_w(uint8_t data)
 {
 	m_disc_sensors >>= 1;
+	m_payout_sensors >>= 1;
+	m_coin_sensors >>= 1;
 	m_button_shift >>= 1;
+	m_button2_shift >>= 1;
 	// anz goes into one 74hc4094
 	// mux has 2 chained for lamp cols 0 - 11, 3 bits for lz encoded and EnSDAp
 	m_ma1   = (m_ma1   << 1) | BIT(data, board::U1_1MA);
@@ -260,7 +306,12 @@ void stellafr_state::machine_start()
 	save_item(NAME(m_disc_position));
 	save_item(NAME(m_disc_phase));
 	save_item(NAME(m_disc_sensors));
+	save_item(NAME(m_payout_sensors));
+	save_item(NAME(m_payout_latch));
+	save_item(NAME(m_payout_eject_ms));
+	save_item(NAME(m_coin_sensors));
 	save_item(NAME(m_button_shift));
+	save_item(NAME(m_button2_shift));
 }
 
 void stellafr_state::machine_reset()
@@ -278,7 +329,12 @@ void stellafr_state::machine_reset()
 	m_anz_cycle = 0;
 	m_anz_prevpos = -1;
 	m_disc_sensors = 0;
+	m_payout_sensors = 0;
+	m_payout_latch = 0;
+	std::fill(std::begin(m_payout_eject_ms), std::end(m_payout_eject_ms), 0);
+	m_coin_sensors = 0;
 	m_button_shift = 0;
+	m_button2_shift = 0;
 	std::memset(m_seg, 0, sizeof(m_seg));
 }
 
@@ -307,6 +363,28 @@ static INPUT_PORTS_START( sunny )
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_GAMBLE_LOW )    PORT_NAME("Risk Right") // ST102
 	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_GAMBLE_HIGH )   PORT_NAME("Risk Left") // ST106
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_GAMBLE_PAYOUT ) PORT_NAME("Coin Return") // ST201
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( allfred )
+	PORT_START("IN0")
+	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_UNUSED )
+	PORT_INCLUDE(adp_service_door)
+
+	PORT_START("TZ0")
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_GAMBLE_PAYOUT ) PORT_NAME("Token Return")
+	PORT_BIT( 0x0100, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Coin Return")
+
+	PORT_START("TZ1")
+	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Nach WIN")
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_OTHER ) PORT_NAME("Wechsel")
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_GAMBLE_D_UP ) PORT_NAME("Risiko")
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_START )
+
+	PORT_START("TZ3")
+	PORT_BIT( 0x0001, IP_ACTIVE_LOW, IPT_GAMBLE_TAKE ) PORT_NAME("Annahme")
+	PORT_BIT( 0x0002, IP_ACTIVE_LOW, IPT_SLOT_STOP1 ) PORT_NAME("Hold 1")
+	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_SLOT_STOP2 ) PORT_NAME("Hold 2")
+	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_SLOT_STOP3 ) PORT_NAME("Hold 3")
 INPUT_PORTS_END
 
 void stellafr_state::sunny(machine_config &config)
@@ -347,10 +425,17 @@ void stellafr_state::sus_rtc(machine_config &config)
 	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
 }
 
+// For blank NVRAM, attach the servicet card, open the service door and press OK when prompted.
 void stellafr_state::allfred(machine_config &config)
 {
 	sus_rtc(config);
-	ADP_SOUNDKARTE(config, "soundboard");
+	m_disc_drive = true;
+	m_allfred_cabinet = true;
+	m_steuereinheit->duart_input_callback().set([this]() { return 0xff ^ ioport("DOOR")->read(); });
+
+	ADP_SOUNDKARTE(config, m_soundboard);
+	config.set_maximum_quantum(attotime::from_nsec(250));
+	m_steuereinheit->duart_output_callback().append(m_soundboard, FUNC(adp_soundkarte_device::duart_output_w));
 }
 
 ROM_START( actionf2 )
@@ -365,7 +450,7 @@ ROM_START( allfred )
 	ROM_LOAD16_BYTE( "allfred_w3_ii.u6", 0x00001, 0x80000, CRC(2f216373) SHA1(71d713b267c21dc0a4e955f422e7102553d16d30) )
 
 	ROM_REGION( 0x200000, "soundkarte", 0 )
-	ROM_LOAD( "Allfred.bin", 0x000000, 0x200000, CRC(c15d346c) SHA1(1ac0097e161ebfbe4745df41684b6f22b00b2c67) )
+	ROM_LOAD( "allfred.bin", 0x000000, 0x200000, CRC(c15d346c) SHA1(1ac0097e161ebfbe4745df41684b6f22b00b2c67) )
 ROM_END
 
 ROM_START( bigjkpot )
@@ -696,7 +781,7 @@ GAMEL(1997, ndiscow1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, R
 GAMEL(1997, nunran,   0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Nun Ran",               MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, optmsw1,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Optimus (W1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, vlogo   , 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Logo (W1)",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1998, allfred,  0,        allfred, stellafr, stellafr_state, empty_init, ROT0, "Stella", "Allfred",               MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1998, allfred,  0,        allfred, allfred, stellafr_state, empty_init, ROT0, "Stella", "Allfred",                MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, cstliiw1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Castello II (W1)",      MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, glksstrn, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    u8"Glücks-Stern",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, grnadaf1, grnadaw1, sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Granada (F1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
