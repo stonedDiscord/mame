@@ -76,9 +76,11 @@ public:
 	void dicemstr(machine_config &config) ATTR_COLD;
 	void doppelpot(machine_config &config) ATTR_COLD;
 	void excellent(machine_config &config) ATTR_COLD;
+	DECLARE_INPUT_CHANGED_MEMBER(dip_changed);
 
 protected:
 	void machine_start() override ATTR_COLD;
+	void machine_reset() override ATTR_COLD;
 
 	void mainboard(machine_config &config, const XTAL &clock) ATTR_COLD;
 
@@ -109,7 +111,7 @@ private:
 	uint16_t m_count[3] = { 0, 0, 0 };  // G/M/S up-down counter values (excellent layout)
 	uint8_t m_io71_last = 0;            // previous io71 value, for counter coil edge detection
 
-	bool m_counter_feedback = false;
+	bool m_is_4087 = false;
 	// Approximate the slotted wheels by toggling each barrier once per coil pulse.
 	bool m_counter_phase[3] = { false, false, false }; // G, M, S
 
@@ -128,10 +130,15 @@ private:
 	emu_timer *m_coin_timer;
 	emu_timer *m_lia_timer;
 	emu_timer *m_rst55_timer;     // 556+4040+4051 chain -> CD4013 -> RST5.5 note-advance clock
-	emu_timer *m_rst55_clear_timer; // clears RST5.5 just after the ISR acknowledges it
+	emu_timer *m_rst55_ack_timer;  // compatibility timing for boards without verified latch wiring
+	bool m_rst55_latched = false;
+	attotime m_sound_count_start;
 	uint8_t m_snd_chan = 0;       // 4051 channel = sound byte bits 4,5 = note-advance rate
 
-	void sound_clock_arm();       // release the 4040 from reset and count one note period
+	void sound_clock_start();
+	void sound_clock_select();
+	void update_rst55();
+	void update_dip_switches();
 
 	void large_program_map(address_map &map) ATTR_COLD;
 	void program_map(address_map &map) ATTR_COLD;
@@ -167,8 +174,8 @@ private:
 	int soundfreq(uint8_t channel, uint8_t octave);
 	TIMER_CALLBACK_MEMBER(sound_stop);
 	TIMER_CALLBACK_MEMBER(rst55_tick);
-	TIMER_CALLBACK_MEMBER(rst55_clear);
-	IRQ_CALLBACK_MEMBER(sound_irq_ack);
+	TIMER_CALLBACK_MEMBER(rst55_ack_tick);
+	IRQ_CALLBACK_MEMBER(legacy_sound_irq_ack);
 };
 
 // Note-advance rate for the RST5.5 sound interrupt: a 556 -> 4040 -> 4051 chain
@@ -187,16 +194,13 @@ void stella8085_state::machine_start()
 	m_coin_timer = timer_alloc(FUNC(stella8085_state::coin_seq_tick), this);
 	m_lia_timer = timer_alloc(FUNC(stella8085_state::lia_tick), this);
 	m_rst55_timer = timer_alloc(FUNC(stella8085_state::rst55_tick), this);
-	m_rst55_clear_timer = timer_alloc(FUNC(stella8085_state::rst55_clear), this);
-	// 556/4040/4051 -> CD4013 note clock. Each note is a one-shot: it asserts RST5.5
-	// and the 4040 is then held reset until the ISR acks (io71 D0), which re-arms the
-	// next period (see rst55_clear). Bootstrap the first period here; if RST5.5 is
-	// still masked when it expires it just sits pending until the firmware unmasks.
-	sound_clock_arm();
+	m_rst55_ack_timer = timer_alloc(FUNC(stella8085_state::rst55_ack_tick), this);
 
 	save_item(NAME(m_digit));
 	save_item(NAME(m_kbd_sl));
 	save_item(NAME(m_snd_chan));
+	save_item(NAME(m_rst55_latched));
+	save_item(NAME(m_sound_count_start));
 	save_item(NAME(m_optic));
 	save_item(NAME(m_coin_seq));
 	save_item(NAME(m_coin_lim));
@@ -213,6 +217,33 @@ void stella8085_state::machine_start()
 	save_item(NAME(m_count));
 	save_item(NAME(m_io71_last));
 	save_item(NAME(m_counter_phase));
+	machine().save().register_postload(save_prepost_delegate(FUNC(stella8085_state::update_dip_switches), this));
+}
+
+void stella8085_state::machine_reset()
+{
+	m_kbd_sl = 0;
+	m_io71_last = 0;
+	m_snd_chan = 0;
+	m_sound_timer->adjust(attotime::never);
+	m_beep->set_state(0);
+	m_rst55_ack_timer->adjust(attotime::never);
+	sound_clock_start();
+	update_dip_switches();
+}
+
+INPUT_CHANGED_MEMBER(stella8085_state::dip_changed)
+{
+	update_dip_switches();
+}
+
+void stella8085_state::update_dip_switches()
+{
+	const uint8_t switches = m_dsw->read();
+	m_maincpu->set_input_line(INPUT_LINE_HALT, BIT(switches, 1) ? ASSERT_LINE : CLEAR_LINE);
+	m_maincpu->set_input_line(INPUT_LINE_RESET, BIT(switches, 2) ? ASSERT_LINE : CLEAR_LINE);
+	kbd_sl_w(m_kbd_sl);
+	update_rst55();
 }
 
 void stella8085_state::large_program_map(address_map &map)
@@ -371,7 +402,7 @@ uint8_t stella8085_state::kbd_rl_r()
 	// m_short_test (port-A D6) is the coin-barrier self-test: when set, every checked
 	// barrier reads blocked (low). The firmware toggles it and verifies high then low.
 
-	if (m_counter_feedback)
+	if (m_is_4087)
 	{
 		// 4087 schematic: ICC10 gates LiZM and LiZS onto TZ0 RL5 and RL6.
 		// ICB10 gates LiZG onto TZ3 RL2. At rest TZ0 RL5/6 are low and TZ3 RL2 is high.
@@ -576,7 +607,6 @@ void stella8085_state::io70(uint8_t data)
 
 void stella8085_state::io71(uint8_t data)
 {
-	const bool START_SOUND = BIT(data,0);
 	//const bool GONG = BIT(data,1);
 	const bool DG = BIT(data,2);
 	const bool UG = BIT(data,3);
@@ -585,11 +615,12 @@ void stella8085_state::io71(uint8_t data)
 	const bool DM = BIT(data,6);
 	const bool UM = BIT(data,7);
 
-	// D0 is the CD4013 reset (a STOP/acknowledge pulse, not a start): the RST5.5 ISR
-	// pulses it high after each note to clear the latched interrupt. The ack (clear
-	// RST5.5 + re-arm the next note period) is modelled in sound_irq_ack/rst55_clear,
-	// which fires reliably inside the ISR, so there's nothing to do on the line here.
-	(void)START_SOUND;
+	const uint8_t rising = data & ~m_io71_last;
+	m_io71_last = data;
+	// On the 4087, D0 clocks ICF4-2A. Its Q sets ICF4-2B, dropping RST5.5
+	// and releasing the counters. ICF4-2B's Q holds A reset while counting.
+	if (m_is_4087 && BIT(rising, 0) && m_rst55_latched)
+		sound_clock_start();
 
 	// DG (bit2, ICJ6 Q6) drives a muting circuit that suppresses speaker crackle
 	m_beep->set_output_gain(ALL_OUTPUTS,!DG);
@@ -614,8 +645,6 @@ void stella8085_state::io71(uint8_t data)
 		{ 7, 6, 999 }, // M
 		{ 5, 4,  99 }, // S
 	};
-	const uint8_t rising = data & ~m_io71_last;
-	m_io71_last = data;
 	for (int i = 0; i < 3; i++)
 	{
 		if (BIT(rising, s_coils[i].up_bit) && m_count[i] < s_coils[i].max)
@@ -640,10 +669,13 @@ void stella8085_state::sounddev(uint8_t data)
 	// D4-D5 = note-advance tap, D6-D7 = octave (S50240 clock divider).
 	uint8_t tone = data & 0x0f;
 	uint8_t octave = (data >> 6) & 0x03;
-	// D4/D5 pick the 4051 channel (556/4040 tap) timing the next RST5.5, i.e. the note
-	// length. The byte is written from inside the note ISR, so this just selects the
-	// tap; the one-shot is (re)armed by the interrupt ack (see rst55_clear), not here.
-	m_snd_chan = (data >> 4) & 0x03;
+	const uint8_t channel = (data >> 4) & 0x03;
+	if (channel != m_snd_chan)
+	{
+		m_snd_chan = channel;
+		if (m_is_4087 && !m_rst55_latched)
+			sound_clock_select();
+	}
 	makesound(tone, octave, SND_PERIOD_US[m_snd_chan] / 1000);
 }
 
@@ -666,41 +698,49 @@ void stella8085_state::makesound(uint8_t tone, uint8_t octave, int duration_ms)
 	m_sound_timer->adjust(attotime::from_msec(duration_ms), 0);
 }
 
-void stella8085_state::sound_clock_arm()
+void stella8085_state::sound_clock_start()
 {
-	// One note period: the 4040 (released from reset) counts the 556 up to the tap the
-	// 4051 selects with SOUND_D4/D5. Single-shot - when it expires it latches the
-	// CD4013 (RST5.5), held until the ISR acks (then we re-arm in rst55_clear).
+	m_rst55_latched = false;
+	m_sound_count_start = machine().time();
 	m_rst55_timer->adjust(attotime::from_usec(SND_PERIOD_US[m_snd_chan]));
+	update_rst55();
+}
+
+void stella8085_state::sound_clock_select()
+{
+	// The 4051 selects a running 4040 output. Switching to a high tap clocks
+	// the latch immediately. A low tap clocks it at that tap's next rising edge.
+	const attotime elapsed = machine().time() - m_sound_count_start;
+	const uint32_t half_period = SND_PERIOD_US[m_snd_chan];
+	const uint64_t phase = elapsed.as_ticks(1'000'000) / half_period;
+	m_rst55_timer->adjust(BIT(phase, 0)
+		? attotime::zero
+		: attotime::from_ticks((phase + 1) * half_period, 1'000'000) - elapsed);
 }
 
 TIMER_CALLBACK_MEMBER(stella8085_state::rst55_tick)
 {
-	// The selected 556/4040 tap has clocked the CD4013: assert RST5.5 (held until the
-	// ISR acks). The 4040 is now held reset by RST55, so we do NOT re-arm here.
-	// DIP SW1:1 gates it to the CPU.
-	if (BIT(m_dsw->read(), 3))
-		m_maincpu->set_input_line(I8085_RST55_LINE, ASSERT_LINE);
+	// The selected tap clocks ICF4-2B. Its inverted output asserts RST5.5
+	// and holds the 4040 counters in reset until the next D0 strobe.
+	m_rst55_latched = true;
+	update_rst55();
 }
 
-IRQ_CALLBACK_MEMBER(stella8085_state::sound_irq_ack)
+void stella8085_state::update_rst55()
 {
-	// Clear RST5.5 just after the CPU takes it (inside the ISR, interrupts disabled),
-	// modelling the CD4013 reset on acknowledge.
+	m_maincpu->set_input_line(I8085_RST55_LINE, m_rst55_latched && BIT(m_dsw->read(), 3) ? ASSERT_LINE : CLEAR_LINE);
+}
+
+IRQ_CALLBACK_MEMBER(stella8085_state::legacy_sound_irq_ack)
+{
 	if (irqline == I8085_RST55_LINE)
-	{
-		m_rst55_clear_timer->adjust(attotime::from_usec(1));
-	}
+		m_rst55_ack_timer->adjust(attotime::from_usec(1));
 	return 0;
 }
 
-TIMER_CALLBACK_MEMBER(stella8085_state::rst55_clear)
+TIMER_CALLBACK_MEMBER(stella8085_state::rst55_ack_tick)
 {
-	// Ack (io71 D0 / CD4013 reset): deassert RST5.5, which releases the 4040 - re-arm
-	// the one-shot to time the next note. While RST5.5 stays masked between tunes the
-	// one-shot fires once and waits pending; the firmware's SIM-unmask then takes it.
-	m_maincpu->set_input_line(I8085_RST55_LINE, CLEAR_LINE);
-	sound_clock_arm();
+	sound_clock_start();
 }
 
 int stella8085_state::soundfreq(uint8_t channel, uint8_t octave)
@@ -739,16 +779,16 @@ INPUT_PORTS_END
 
 static INPUT_PORTS_START( stella8085_dip )
 	PORT_START("DSW")
-	PORT_DIPNAME(0x01, 0x01, "8085 RST75") PORT_DIPLOCATION("SW1:4")
+	PORT_DIPNAME(0x01, 0x01, "8085 RST75") PORT_DIPLOCATION("SW1:4") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(stella8085_state::dip_changed), 0)
 	PORT_DIPSETTING(0x00, DEF_STR(Off))
 	PORT_DIPSETTING(0x01, DEF_STR(On))
-	PORT_DIPNAME(0x02, 0x00, "8085 HOLD")  PORT_DIPLOCATION("SW1:3")
+	PORT_DIPNAME(0x02, 0x00, "8085 HOLD")  PORT_DIPLOCATION("SW1:3") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(stella8085_state::dip_changed), 0)
 	PORT_DIPSETTING(0x00, DEF_STR(Off))
 	PORT_DIPSETTING(0x02, DEF_STR(On))
-	PORT_DIPNAME(0x04, 0x00, "8085 Reset") PORT_DIPLOCATION("SW1:2")
+	PORT_DIPNAME(0x04, 0x00, "8085 Reset") PORT_DIPLOCATION("SW1:2") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(stella8085_state::dip_changed), 0)
 	PORT_DIPSETTING(0x00, DEF_STR(Off))
 	PORT_DIPSETTING(0x04, DEF_STR(On))
-	PORT_DIPNAME(0x08, 0x08, "8085 RST55") PORT_DIPLOCATION("SW1:1")
+	PORT_DIPNAME(0x08, 0x08, "8085 RST55") PORT_DIPLOCATION("SW1:1") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(stella8085_state::dip_changed), 0)
 	PORT_DIPSETTING(0x00, DEF_STR(Off))
 	PORT_DIPSETTING(0x08, DEF_STR(On))
 INPUT_PORTS_END
@@ -930,7 +970,6 @@ void stella8085_state::mainboard(machine_config &config, const XTAL &clock)
 	// The 8256 UART and 8279 KDC are both clocked from the CPU clock divided by two.
 	I8085A(config, m_maincpu, clock);
 	m_maincpu->set_addrmap(AS_IO, &stella8085_state::io_map);
-	m_maincpu->set_irq_acknowledge_callback(FUNC(stella8085_state::sound_irq_ack));
 
 	I8256(config, m_uart, clock / 2);
 	m_uart->int_callback().set_inputline(m_maincpu, I8085_INTR_LINE);
@@ -952,7 +991,7 @@ void stella8085_state::mainboard(machine_config &config, const XTAL &clock)
 
 void stella8085_state::doppelpot(machine_config &config)
 {
-	m_counter_feedback = true;
+	m_is_4087 = true;
 	mainboard(config, 6.144_MHz_XTAL);
 	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::program_map);
 	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
@@ -982,6 +1021,7 @@ void stella8085_state::doppelpot(machine_config &config)
 void stella8085_state::dicemstr(machine_config &config)
 {
 	mainboard(config, 10.240_MHz_XTAL / 2); // CPU divider not verified
+	m_maincpu->set_irq_acknowledge_callback(FUNC(stella8085_state::legacy_sound_irq_ack));
 	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::large_program_map);
 
 	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
@@ -1001,7 +1041,8 @@ void stella8085_state::excellent(machine_config &config)
 	ppi.out_pc_callback().set(FUNC(stella8085_state::sounddev));
 
 	doppelpot(config);
-	m_counter_feedback = false;
+	m_is_4087 = false;
+	m_maincpu->set_irq_acknowledge_callback(FUNC(stella8085_state::legacy_sound_irq_ack));
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::program_4040_map);
 	m_maincpu->set_addrmap(AS_IO, &stella8085_state::io_4040_map);
