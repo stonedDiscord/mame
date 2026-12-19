@@ -103,9 +103,6 @@ public:
 	static constexpr unsigned U10_OUTT1 = port_u10::U10_OUTT;
 	adp_steuereinheit_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
 
-	static void coin_tx(mc68681_device &duart, adp_bus_device &port, u8 data);
-	static void coin_rx(mc68681_device &duart, u16 data);
-
 	auto video_read_callback() { return m_video_read_cb.bind(); }
 	auto video_write_callback() { return m_video_write_cb.bind(); }
 	auto input_callback() { return m_input_cb.bind(); }
@@ -117,11 +114,19 @@ public:
 	auto serienplan_callback(unsigned slot) { return m_serienplan_cb[slot].bind(); }
 	auto irq_callback() { return m_irq_cb.bind(); }
 	void set_microtouch();
+	void set_serial_a_option(const char *option);
+	void set_psg_output(const XTAL &clock, double gain);
+	void disable_dac_audio();
 	auto serial_b_tx_callback() { return m_serial_b_tx_cb.bind(); }
 
 	void serial_b_rx_w(int state) { m_duart->rx_b_w(state); }
 	u16 read(offs_t offset, u16 mem_mask = ~0);
 	void write(offs_t offset, u16 data, u16 mem_mask = ~0);
+
+	u16 serial_inputs(u16 data);
+	void serial_strobe_w(u8 data);
+	void serial_data_w(u8 data);
+	void coin_tx_w(u8 data);
 
 	u8 irq_vector_r();
 	mc68681_device &duart() const { return *m_duart; }
@@ -131,6 +136,7 @@ protected:
 	virtual void device_start() override ATTR_COLD;
 
 private:
+	void coin_rx_w(u16 data);
 	void duart_output_w(u8 data);
 	u8 duart_input_r();
 	u8 psg_port_a_r() { return m_psg_port_a_cb(); }

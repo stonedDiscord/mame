@@ -55,15 +55,11 @@ Patent: DE10142537A1
 #include "machine/nvram.h"
 #include "machine/rtc4543.h"
 #include "machine/zulassungskarte2.h"
-#include "sound/ay8910.h"
-#include "sound/dac.h"
 #include "video/hd63484.h"
 #include "videocontroller.h"
 #include "adp_steuereinheit.h"
 #include "emupal.h"
 #include "screen.h"
-
-#include "speaker.h"
 
 #include "stellafr.lh"
 
@@ -83,18 +79,13 @@ public:
 	datenbank_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
-		m_duart(*this, "duart"),
-		m_muenzeinheit(*this, "muenzeinheit"),
-		m_servicet(*this, "servicet"),
-		m_serienplan(*this, "serienplan%u", 0U),
+		m_steuereinheit(*this, "steuereinheit"),
 		m_nvram(*this, "nvram"),
 		m_rtc(*this, "rtc"),
 		m_zlk(*this, "zlk"),
-		m_dac(*this, "dac"),
 		m_anzdigit(*this, "anzdigit%u_%u", 0U, 0U),
 		m_lamps(*this, "lamp%u_%u", 0U, 0U),
-		m_leds(*this, "led%u", 0U),
-		m_in0(*this, "IN0")
+		m_leds(*this, "led%u", 0U)
 	{ }
 
 	void db512(machine_config &config);
@@ -106,18 +97,13 @@ protected:
 
 private:
 	required_device<cpu_device> m_maincpu;
-	required_device<mc68681_device> m_duart;
-	required_device<adp_bus_device> m_muenzeinheit;
-	required_device<adp_bus_device> m_servicet;
-	required_device_array<adp_bus_device, 2> m_serienplan;
+	required_device<board> m_steuereinheit;
 	required_device<nvram_device> m_nvram;
 	required_device<rtc4543_device> m_rtc;
 	required_device<zulassungskarte2_device> m_zlk;
-	required_device<ad7224_device> m_dac;
 	output_finder<8, 4> m_anzdigit;
 	output_finder<16,12> m_lamps;
 	output_finder<2> m_leds;
-	required_ioport m_in0;
 
 	uint16_t m_gpt_port = 0;
 	uint8_t m_zlk_data = 1;
@@ -160,7 +146,6 @@ private:
 	bool m_sound_clock = true, m_sound_data = true, m_sound_line = true;
 	uint8_t m_sound_mode = 0, m_sound_bits = 0, m_sound_byte = 0;
 	uint8_t m_sound_reply = 0, m_sound_ident = 0;
-	void ay8910_portb_w(uint8_t data);
 	void lamp_w(bool second, uint16_t data);
 
 	void funland_mem(address_map &map) ATTR_COLD;
@@ -226,9 +211,7 @@ void datenbank_state::mux2_w(uint8_t data)
 {
 	bool enme1  = BIT(data, board::U5_EN1ME);
 	bool enme2  = BIT(data, board::U5_EN2ME);
-	bool aw1    = BIT(data, board::U5_AW1);
 	bool aw2    = BIT(data, board::U5_AW2);
-	bool enanz1 = BIT(data, board::U5_ENANZ1); //enable 7seg
 	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
 	bool enmux2 = BIT(data, board::U5_ENMUX2);
 
@@ -246,16 +229,12 @@ void datenbank_state::mux2_w(uint8_t data)
 		m_in_li2  = 0x00;
 	}
 
-	m_muenzeinheit->aw_w(aw1);
-	m_muenzeinheit->enable_w(enme1);
-	m_servicet->enable_w(enanz1);
 	m_out_aw2 = (m_out_aw2 << 1) | aw2;
 
 	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
 		m_anz_bank = 0;
 
-	m_serienplan[0]->enable_w(enanz1);
-	m_serienplan[1]->enable_w(BIT(data, board::U5_ENANZ2));
+	m_steuereinheit->serial_strobe_w(data);
 
 	if (enmux1)
 	{
@@ -278,9 +257,7 @@ uint8_t datenbank_state::mux_r()
 	uint8_t data = 0x00;
 
 	if (BIT(m_in_li1, 0))   data |= (1 << board::U10_OUTLI1);
-	if (m_muenzeinheit->outemp_r()) data |= (1 << board::U10_OUTEMP1);
 	if (BIT(m_in_ma, 0))    data |= (1 << board::port_u10::U10_OUTMA);
-	if (m_servicet->data_r()) data |= (1 << board::port_u10::U10_OUTST);
 	if (BIT(m_in_t1, 0))    data |= (1 << board::U10_OUTT1);
 	if (BIT(m_in_t2, 0))    data |= (1 << board::port_u10::U10_OUTT2);
 	if (BIT(m_in_emp2, 0))  data |= (1 << board::port_u10::U10_EMP2);
@@ -293,7 +270,7 @@ uint8_t datenbank_state::mux_r()
 	m_in_emp2 = m_in_emp2 >> 1;
 	m_in_li2 = m_in_li2 >> 1;
 
-	return data;
+	return m_steuereinheit->serial_inputs(data);
 }
 
 void datenbank_state::mux_w(uint8_t data)
@@ -303,17 +280,7 @@ void datenbank_state::mux_w(uint8_t data)
 
 	m_out_ma1   = (m_out_ma1   << 1) | BIT(data, board::U1_1MA); //double
 	m_out_ma2   = (m_out_ma2   << 1) | BIT(data, board::U1_2MA);
-	m_muenzeinheit->data_w(BIT(data, board::U1_ME));
-	m_servicet->data_w(BIT(data, board::U1_1MA));
-	m_serienplan[0]->data_w(BIT(data, board::U1_ANZ1));
-	m_serienplan[1]->data_w(BIT(data, board::U1_ANZ2));
-	for (int state : { 1, 0 })
-	{
-		m_muenzeinheit->clock_w(state);
-		m_servicet->clock_w(state);
-		m_serienplan[0]->clock_w(state);
-		m_serienplan[1]->clock_w(state);
-	}
+	m_steuereinheit->serial_data_w(data);
 	m_out_me    = (m_out_me    << 1) | BIT(data, board::U1_ME);
 	m_out_data3 = (m_out_data3 << 1) | BIT(data, board::U1_D3OUT);
 	m_out_mux1  = (m_out_mux1  << 1) | BIT(data, board::U1_MUX1);
@@ -390,10 +357,6 @@ void datenbank_state::sound_output_w(uint8_t data)
 	m_sound_data = input;
 }
 
-void datenbank_state::ay8910_portb_w(uint8_t data)
-{
-}
-
 uint16_t datenbank_state::gpt_port_r()
 {
 	// GP7 is the bidirectional RTC data pin; the high byte is the DDR.
@@ -426,10 +389,10 @@ void datenbank_state::funland_mem(address_map &map)
 	map(0x800100, 0x800100).lr8(NAME([this]() { return uint8_t(m_sound_line); })); // sound board serial data
 	// The unconnected active-low button chain must idle high or the payout key repeats.
 	map(0x800101, 0x800101).lr8(NAME([this]() { return u8(mux_r() | (1 << board::U10_OUTT1)); })).w(FUNC(datenbank_state::mux_w));
-	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
-	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
-	map(0x800197, 0x800197).lw8(NAME([this](u8 data) { board::coin_tx(*m_duart, *m_muenzeinheit, data); }));
+	map(0x800141, 0x800141).rw("steuereinheit:aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
+	map(0x800143, 0x800143).w("steuereinheit:aysnd", FUNC(ay8910_device::data_w)); // Y5
+	map(0x800180, 0x80019f).rw("steuereinheit:duart", FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff);
+	map(0x800197, 0x800197).w(m_steuereinheit, FUNC(board::coin_tx_w));
 	// Y7 NC
 	map(0xfff000, 0xffffff).ram();
 	map(0xfff906, 0xfff907).rw(FUNC(datenbank_state::gpt_port_r), FUNC(datenbank_state::gpt_port_w));
@@ -441,16 +404,16 @@ void datenbank_state::mem_map(address_map &map)
 	map(0x000000, 0x0fffff).ram().share("nvram");
 	map(0x000000, 0x0003ff).rom().region("nvram",0x1100);
 	// controlled by U17 74HC138
-	map(0x800001, 0x800001).w(m_dac, FUNC(dac_byte_interface::data_w)); // Y0
+	map(0x800001, 0x800001).w("steuereinheit:dac", FUNC(dac_byte_interface::data_w)); // Y0
 	// Y1 device on cpu board
 	// Y2 device on cpu board
 	map(0x8000c1, 0x8000c1).w(FUNC(datenbank_state::mux2_w)); // Y3 SP/ME II out
 	map(0x800100, 0x800101).r(FUNC(datenbank_state::mux_r)); // Y4 inputs
 	map(0x800101, 0x800101).w(FUNC(datenbank_state::mux_w)); // Y4 serial data
-	map(0x800141, 0x800141).rw("aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
-	map(0x800143, 0x800143).w("aysnd", FUNC(ay8910_device::data_w)); // Y5
-	map(0x800180, 0x80019f).rw(m_duart, FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff); // Y6
-	map(0x800197, 0x800197).lw8(NAME([this](u8 data) { board::coin_tx(*m_duart, *m_muenzeinheit, data); }));
+	map(0x800141, 0x800141).rw("steuereinheit:aysnd", FUNC(ay8910_device::data_r), FUNC(ay8910_device::address_w)); // Y5
+	map(0x800143, 0x800143).w("steuereinheit:aysnd", FUNC(ay8910_device::data_w)); // Y5
+	map(0x800180, 0x80019f).rw("steuereinheit:duart", FUNC(mc68681_device::read), FUNC(mc68681_device::write)).umask16(0x00ff); // Y6
+	map(0x800197, 0x800197).w(m_steuereinheit, FUNC(board::coin_tx_w));
 	// Y7 NC
 	map(0xfff000, 0xffffff).ram();
 	map(0xfff906, 0xfff907).rw(FUNC(datenbank_state::gpt_port_r), FUNC(datenbank_state::gpt_port_w));
@@ -459,7 +422,7 @@ void datenbank_state::mem_map(address_map &map)
 void datenbank_state::fc7_map(address_map &map)
 {
 	map.global_mask(0x00ffffff);
-	map(0xfffff5, 0xfffff5).r(m_duart, FUNC(mc68681_device::get_irq_vector));
+	map(0xfffff5, 0xfffff5).r(m_steuereinheit, FUNC(board::irq_vector_r));
 }
 
 void datenbank_state::machine_start()
@@ -552,38 +515,32 @@ void datenbank_state::db512(machine_config &config)
 
 	RTC4543(config, m_rtc, 32.768_kHz_XTAL);
 
-	MC68681(config, m_duart, 3686400);
-	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
-	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(datenbank_state::anz_strobe));
-	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr);
-	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr);
-	m_muenzeinheit->multidrop_callback().set([this](u16 data) { board::coin_rx(*m_duart, data); });
-	m_duart->irq_cb().set_inputline(m_maincpu, M68K_IRQ_2); // ?
-	m_duart->outport_cb().set(FUNC(datenbank_state::duart_output_w));
+	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_steuereinheit->serienplan_callback(0).set(FUNC(datenbank_state::anz_strobe));
+	m_steuereinheit->irq_callback().set_inputline(m_maincpu, M68K_IRQ_2); // ?
+	m_steuereinheit->duart_output_callback().set(FUNC(datenbank_state::duart_output_w));
+	m_steuereinheit->duart_input_callback().set([this]() { return ioport("DOOR")->read() | (m_zlk_data ? 0x08 : 0x00); });
+	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
+
+	// Keep the Datenbank PSG clock and audio routing.
+	m_steuereinheit->set_psg_output(1_MHz_XTAL, 0.85);
+	m_steuereinheit->disable_dac_audio();
+	m_steuereinheit->set_serial_a_option(nullptr);
 
 	ZULASSUNGSKARTE2(config, m_zlk, 16_MHz_XTAL);
 	m_zlk->data_cb().set([this](int state) { m_zlk_data = state; });
-	m_duart->inport_cb().set([this]() { return ioport("DOOR")->read() | (m_zlk_data ? 0x08 : 0x00); });
 
 	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
-
-	AD7224(config, m_dac, 0);
-
-	SPEAKER(config, "mono").front_center();
-	ay8910_device &aysnd(YM2149(config, "aysnd", 1000000));
-	aysnd.add_route(ALL_OUTPUTS, "mono", 0.85);
-	aysnd.port_a_read_callback().set_ioport("IN0");
-	aysnd.port_b_write_callback().set(FUNC(datenbank_state::ay8910_portb_w));
 }
 
 void datenbank_state::funland(machine_config &config)
 {
 	db512(config);
-	m_muenzeinheit->set_default_option("nri");
-	m_duart->inport_cb().set([this]() { return (ioport("DOOR")->read() ^ 0x10) | (m_zlk_data ? 0x08 : 0x00); });
+	m_steuereinheit->subdevice<adp_bus_device>("muenzeinheit")->set_default_option("nri");
+	m_steuereinheit->duart_input_callback().set([this]() { return (ioport("DOOR")->read() ^ 0x10) | (m_zlk_data ? 0x08 : 0x00); });
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::funland_mem);
-	m_duart->outport_cb().append(FUNC(datenbank_state::sound_output_w));
+	m_steuereinheit->duart_output_callback().append(FUNC(datenbank_state::sound_output_w));
 
 	ADP_VIDEOCONTROLLER_ENCODER(config, "videocontroller0").set_gfx_region(":gfx1").set_high_resolution(true).set_auto_configure_screen(false);
 

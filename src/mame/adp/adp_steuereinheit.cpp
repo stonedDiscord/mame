@@ -147,34 +147,52 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	SPEAKER(config, "mono").front_center();
 	AD7224(config, m_dac, 0).add_route(ALL_OUTPUTS, "mono", 0.85);
 	ay8910_device &psg(YM2149(config, m_psg, clock / 2));
-	psg.add_route(ALL_OUTPUTS, "mono", 0.90);
+	set_psg_output(clock / 2, 0.90);
 	psg.port_a_read_callback().set(FUNC(adp_steuereinheit_device::psg_port_a_r));
 	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan0_w));
 	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr).latch_callback().set(FUNC(adp_steuereinheit_device::serienplan1_w));
 	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
 	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr)
-		.multidrop_callback().set([this](u16 data) { coin_rx(*m_duart, data); });
+		.multidrop_callback().set(FUNC(adp_steuereinheit_device::coin_rx_w));
 }
 
 void adp_steuereinheit_device::set_microtouch()
 {
-	subdevice<rs232_port_device>("rs232")->set_default_option("microtouch");
+	set_serial_a_option("microtouch");
+}
+
+void adp_steuereinheit_device::set_serial_a_option(const char *option)
+{
+	subdevice<rs232_port_device>("rs232")->set_default_option(option);
+}
+
+void adp_steuereinheit_device::set_psg_output(const XTAL &clock, double gain)
+{
+	auto &psg = *subdevice<ay8910_device>("aysnd");
+	psg.set_clock(clock);
+	psg.reset_routes();
+	psg.add_route(ALL_OUTPUTS, *subdevice<speaker_device>("mono"), gain);
+}
+
+void adp_steuereinheit_device::disable_dac_audio()
+{
+	subdevice<ad7224_device>("dac")->reset_routes();
 }
 
 // DUART B multidrop framing isn't exposed on the serial pins yet. Sample
 // MR1 at THRB writes and return the ninth bit in the receive FIFO's SR bit 5.
-void adp_steuereinheit_device::coin_tx(mc68681_device &duart, adp_bus_device &port, u8 data)
+void adp_steuereinheit_device::coin_tx_w(u8 data)
 {
-	auto &channel = *duart.subdevice<duart_channel>("chb");
+	auto &channel = *m_duart->subdevice<duart_channel>("chb");
 	u8 const mode = channel.read_MR1();
 	if ((mode & 0x18) == 0x18 && BIT(channel.read_chan_reg(1), 2))
-		port.multidrop_w(data | (BIT(mode, 2) << 8));
-	duart.write(0x0b, data);
+		m_muenzeinheit->multidrop_w(data | (BIT(mode, 2) << 8));
+	m_duart->write(0x0b, data);
 }
 
-void adp_steuereinheit_device::coin_rx(mc68681_device &duart, u16 data)
+void adp_steuereinheit_device::coin_rx_w(u16 data)
 {
-	duart.subdevice<duart_channel>("chb")->rx_fifo_push(u8(data), BIT(data, 8) ? 0x20 : 0);
+	m_duart->subdevice<duart_channel>("chb")->rx_fifo_push(u8(data), BIT(data, 8) ? 0x20 : 0);
 }
 
 void adp_steuereinheit_device::device_start()
@@ -201,19 +219,49 @@ void adp_steuereinheit_device::irq_w(int state)
 	m_irq_cb(state);
 }
 
+u16 adp_steuereinheit_device::serial_inputs(u16 data)
+{
+	if (m_muenzeinheit->get_card_device())
+		data = (data & ~(1 << U10_OUTEMP)) | (m_muenzeinheit->outemp_r() << U10_OUTEMP);
+	return (data & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
+}
+
+void adp_steuereinheit_device::serial_strobe_w(u8 value)
+{
+	// U5 strobes the ANZ registers on J12 and J13 independently.
+	m_serienplan[0]->enable_w(BIT(value, U5_ENANZ1));
+	m_serienplan[1]->enable_w(BIT(value, U5_ENANZ2));
+	m_shift_cb(value);
+	m_muenzeinheit->aw_w(BIT(value, U5_AW1));
+	m_muenzeinheit->enable_w(BIT(value, U5_EN1ME));
+	// J6 EnST shares the U5 output with EnANZ.
+	m_servicet->enable_w(BIT(value, U5_ENANZ1));
+}
+
+void adp_steuereinheit_device::serial_data_w(u8 value)
+{
+	// U7 and U18 distribute one EXTCLK-derived pulse after each U1 load.
+	// J6 DataST shares D0 with 1MA. J12/J13 each have a separate ANZ line.
+	m_muenzeinheit->data_w(BIT(value, U1_ME));
+	m_servicet->data_w(BIT(value, U1_1MA));
+	m_serienplan[0]->data_w(BIT(value, U1_ANZ1));
+	m_serienplan[1]->data_w(BIT(value, U1_ANZ2));
+	for (int state : { 1, 0 })
+	{
+		m_muenzeinheit->clock_w(state);
+		m_servicet->clock_w(state);
+		m_serienplan[0]->clock_w(state);
+		m_serienplan[1]->clock_w(state);
+	}
+}
+
 u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
 {
 	u16 const address = offset << 1;
 	switch (address & 0x1c0)
 	{
 	case 0x080: return m_video_read_cb(offset & 0x1f, mem_mask);
-	case 0x100:
-	{
-		u16 data = m_input_cb(0, mem_mask);
-		if (m_muenzeinheit->get_card_device())
-			data = (data & ~(1 << U10_OUTEMP)) | (m_muenzeinheit->outemp_r() << U10_OUTEMP);
-		return (data & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
-	}
+	case 0x100: return serial_inputs(m_input_cb(0, mem_mask));
 	case 0x140:
 		// U3 drives BC1 high only with A1 low. With BDIR low, BC1 low is inactive.
 		return BIT(address, 1) ? 0xffff : (0xff00 | m_psg->data_r());
@@ -237,32 +285,11 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 		break;
 	case 0x0c0:
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
-		{
-			// U5 strobes the ANZ registers on J12 and J13 independently.
-			m_serienplan[0]->enable_w(BIT(value, U5_ENANZ1));
-			m_serienplan[1]->enable_w(BIT(value, U5_ENANZ2));
-			m_shift_cb(value);
-			m_muenzeinheit->aw_w(BIT(value, U5_AW1));
-			m_muenzeinheit->enable_w(BIT(value, U5_EN1ME));
-			// J6 EnST shares the U5 output with EnANZ.
-			m_servicet->enable_w(BIT(value, U5_ENANZ1));
-		}
+			serial_strobe_w(value);
 		break;
 	case 0x100:
 		m_output_cb(0, data, mem_mask);
-		// U7 and U18 distribute one EXTCLK-derived pulse after each U1 load.
-		// J6 DataST shares D0 with 1MA. J12/J13 each have a separate ANZ line.
-		m_muenzeinheit->data_w(BIT(value, U1_ME));
-		m_servicet->data_w(BIT(value, U1_1MA));
-		m_serienplan[0]->data_w(BIT(value, U1_ANZ1));
-		m_serienplan[1]->data_w(BIT(value, U1_ANZ2));
-		for (int state : { 1, 0 })
-		{
-			m_muenzeinheit->clock_w(state);
-			m_servicet->clock_w(state);
-			m_serienplan[0]->clock_w(state);
-			m_serienplan[1]->clock_w(state);
-		}
+		serial_data_w(value);
 		break;
 	case 0x140:
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
@@ -272,7 +299,7 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 		if (ACCESSING_BITS_0_7 || ACCESSING_BITS_8_15)
 		{
 			if ((offset & 0x0f) == 0x0b)
-				coin_tx(*m_duart, *m_muenzeinheit, value);
+				coin_tx_w(value);
 			else
 				m_duart->write(offset & 0x0f, value);
 		}
