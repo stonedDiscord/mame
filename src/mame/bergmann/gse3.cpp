@@ -73,6 +73,8 @@ public:
 
 	void gse3(machine_config &config);
 
+	DECLARE_INPUT_CHANGED_MEMBER(door_changed);
+
 protected:
 	virtual void machine_start() override ATTR_COLD;
 	virtual void machine_reset() override ATTR_COLD;
@@ -104,6 +106,7 @@ private:
 	u8 m_coin_count = 0;
 	u8 m_coin_index = 0;
 	bool m_coin_enabled = false;
+	bool m_coin_online = false;
 	u16 m_coin_reply = 0;
 	u64 m_coin_start = 0;
 
@@ -129,6 +132,7 @@ void gse3_state::machine_start()
 	save_item(NAME(m_coin_count));
 	save_item(NAME(m_coin_index));
 	save_item(NAME(m_coin_enabled));
+	save_item(NAME(m_coin_online));
 	save_item(NAME(m_coin_reply));
 	save_item(NAME(m_coin_start));
 	save_item(NAME(m_smp_reply));
@@ -150,6 +154,7 @@ void gse3_state::machine_reset()
 	m_coin_reply = 0;
 	m_coin_start = 0;
 	m_coin_enabled = false;
+	m_coin_online = false;
 	m_smp_count = m_smp_command = m_smp_data = m_running = 0;
 	m_smp_reply = 0;
 	std::fill(std::begin(m_reel_position), std::end(m_reel_position), 0);
@@ -168,6 +173,14 @@ u8 gse3_state::status_r()
 		serial = (bit >= 10) || BIT(m_coin_reply, bit);
 	}
 	return (serial << 7) | (m_oki->busy_r() << 5) | 0x5f;
+}
+
+INPUT_CHANGED_MEMBER(gse3_state::door_changed)
+{
+	// INT1 requests a fresh coin unit status poll. The handler at 1F5A
+	// acknowledges the interrupt on port 86 before scheduling the poll.
+	if (m_coin_online)
+		m_maincpu->set_input_line(Z180_INPUT_LINE_IRQ1, ASSERT_LINE);
 }
 
 void gse3_state::sound_w(u8 data)
@@ -194,6 +207,13 @@ void gse3_state::coin_w(u8 data)
 			{
 				m_coin_count = 0;
 				return;
+			}
+			// Report an already open door when the host establishes communication.
+			if (!m_coin_online)
+			{
+				m_coin_online = true;
+				if (ioport("DOOR")->read())
+					m_maincpu->set_input_line(Z180_INPUT_LINE_IRQ1, ASSERT_LINE);
 			}
 			m_coin_index = 0;
 			m_coin_command &= 0x7f;
@@ -379,6 +399,7 @@ void gse3_state::io_map(address_map &map)
 	map(0x83, 0x83).portr("DSW1");
 	map(0x84, 0x84).nopw(); // unknown
 	map(0x85, 0x85).w(FUNC(gse3_state::sound_w));
+	map(0x86, 0x86).lw8(NAME([this](u8 data) { m_maincpu->set_input_line(Z180_INPUT_LINE_IRQ1, CLEAR_LINE); }));
 }
 
 static INPUT_PORTS_START( gse3 )
@@ -395,7 +416,7 @@ static INPUT_PORTS_START( gse3 )
 	PORT_BIT(0xfe, IP_ACTIVE_LOW, IPT_UNUSED) //unlabeled
 
 	PORT_START("DOOR")
-	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_DOOR) PORT_CODE(KEYCODE_O) PORT_NAME("Front Door") PORT_TOGGLE
+	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_DOOR) PORT_CODE(KEYCODE_O) PORT_NAME("Front Door") PORT_TOGGLE PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::door_changed), 0)
 
 	PORT_START("IFC_KEYS")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_CODE(KEYCODE_4_PAD) PORT_NAME("IFC T4 - Previous")
@@ -465,6 +486,13 @@ ROM_START( cr7a12 )
 
 	ROM_REGION( 0x80000, "oki", 0 )
 	ROM_LOAD( "sound_v1.0.ic5", 0x00000, 0x80000, CRC(139dada6) SHA1(1885cf3fc76805e942ce8644f4d0d42d7302c98e) )
+
+	// Reconstructed Timekeeper default. At 02b7 the program expects 97 at
+	// E090, stored with redundant copies offset by 5e and 33 (routine 3069).
+	ROM_REGION( 0x8000, "m48t35", ROMREGION_ERASEFF )
+	ROM_FILL( 0x6090, 1, 0x97 )
+	ROM_FILL( 0x6093, 1, 0xf5 )
+	ROM_FILL( 0x6096, 1, 0xca )
 ROM_END
 
 ROM_START( cr7a15 )
