@@ -217,11 +217,15 @@ void gse3_state::coin_w(u8 data)
 			if (m_coin_index)
 			{
 				value = 0x80;
-				if (m_coin_command == 0x40)
+				if (m_coin_command == 0x02)
+					value |= 0x17; // minimum coin unit revision for CCS on Crown 7A
+				else if (m_coin_command == 0x40)
 					value |= ioport("DOOR")->read();
 				else if (m_coin_command == 0x41 && m_coin_index == 1)
 					value = m_coin_enabled ? 0x50 : 0x40;
-				else if ((m_coin_command == 0x50 && m_coin_index < 5) || (m_coin_command == 0x70 && m_coin_index < 3))
+				else if ((m_coin_command == 0x50 && m_coin_index < 5) ||
+						(m_coin_command == 0x52 && m_coin_index < 6) || // no CCS changer attached
+						(m_coin_command == 0x70 && m_coin_index < 3))
 					value = 0;
 				if (BIT(value, 7))
 					m_coin_count = 0;
@@ -401,29 +405,29 @@ static INPUT_PORTS_START( gse3 )
 
 	PORT_START("IFC")
 	PORT_DIPNAME(0x01, 0x00, "Disable Sound") PORT_DIPLOCATION("SW3:1") // Sound abgeschaltet
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x01, DEF_STR(On))
 	PORT_DIPNAME(0x02, 0x00, "Disable Pause melody") PORT_DIPLOCATION("SW3:2") // Pausenmelodie abgeschaltet
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x02, DEF_STR(On))
 	PORT_DIPNAME(0x04, 0x00, "Disable Door alarm") PORT_DIPLOCATION("SW3:3") // Türöffnungsalarm abgeschaltet
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x04, DEF_STR(On))
 	PORT_DIPNAME(0x08, 0x00, "Delay Program start") PORT_DIPLOCATION("SW3:4") // Programmstart verzögert
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x08, DEF_STR(On))
 	PORT_DIPNAME(0x10, 0x00, "Display coin mech errors") PORT_DIPLOCATION("SW3:5") // Verl. Fehleranz., Münzabtastg.
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x10, DEF_STR(On))
 	PORT_DIPNAME(0x20, 0x00, "Forced to OFF") PORT_DIPLOCATION("SW3:6") // Festgelegt auf OFF
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x20, DEF_STR(On))
 	PORT_DIPNAME(0x40, 0x00, "Enable bill acceptor") PORT_DIPLOCATION("SW3:7") // Betrieb m. Banknotenleser
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x40, DEF_STR(On))
 	PORT_DIPNAME(0x80, 0x00, "Coin input limit") PORT_DIPLOCATION("SW3:8") // Einwurfbegrenzung "EIN"
-	PORT_DIPSETTING(   0x01, "On")
-	PORT_DIPSETTING(   0x00, "Off")
+	PORT_DIPSETTING(   0x00, DEF_STR(Off))
+	PORT_DIPSETTING(   0x80, DEF_STR(On))
 INPUT_PORTS_END
 
 void gse3_state::gse3(machine_config &config)
