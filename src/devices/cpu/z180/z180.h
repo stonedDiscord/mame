@@ -178,7 +178,7 @@ private:
 	void z180_write_memory(offs_t addr, uint8_t data) { m_program.write_byte(addr, data); }
 
 	int memory_wait_states() const { return (m_dcntl & 0xc0) >> 6; }
-	int io_wait_states() const { return (m_dcntl & 0x30) == 0 ? 0 : ((m_dcntl & 0x30) >> 4) + 1; }
+	int io_wait_states() const { return ((m_dcntl & 0x30) >> 4) + 1; }
 	bool is_internal_io_address(uint16_t port) const { return ((port ^ m_iocr) & (m_extended_io ? 0xff80 : 0xffc0)) == 0; }
 
 	const bool m_extended_io;
