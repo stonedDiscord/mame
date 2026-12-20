@@ -22,13 +22,17 @@ Rom Module:
  | [CONNECTOR]  |
  |______________|
 
+Reel controller:
+USP-52, 40-pin device labelled "V 1.43/26.10.00 USP 52". The part number
+is obscured by the label and the controller program is undumped.
+
 IFC:
 Service display with 5 digits and 4 buttons, it takes in the serial data from the main board,
 displays the information and carries it on.
 
 TODO:
 - Identify cabinet inputs and the remaining serial bus peripherals.
-- Emulate the coin unit processor and its serial protocol.
+- Complete the coin unit and reel controller protocols and timing.
 - Verify the sound clock and remaining sound control lines.
 - Reel motors, payout hardware and cabinet lamp assignments.
 */
@@ -41,6 +45,8 @@ TODO:
 #include "sound/okim6376.h"
 
 #include "speaker.h"
+
+#include <bit>
 
 #include "cr7a.lh"
 
@@ -58,6 +64,7 @@ public:
 		, m_timekeeper(*this, "m48t35")
 		, m_oki(*this, "oki")
 		, m_digits(*this, "digit%u", 0U)
+		, m_cabinet_digits(*this, "cabinet_digit%u", 0U)
 		, m_ifc_digits(*this, "ifc_digit%u", 0U)
 		, m_lamps(*this, "lamp%u%u", 0U, 0U)
 		, m_led(*this, "led_error")
@@ -75,6 +82,7 @@ private:
 	required_device<m48t35_device> m_timekeeper;
 	required_device<okim6376_device> m_oki;
 	output_finder<6> m_digits;
+	output_finder<16> m_cabinet_digits;
 	output_finder<5> m_ifc_digits;
 	output_finder<22, 8> m_lamps;
 	output_finder<> m_led;
@@ -83,8 +91,24 @@ private:
 	u8 m_bus_address = 0;
 	u8 m_address_shift = 0;
 	u8 m_output_shift[16] = {};
-	u16 m_input_shift = 0xffff;
+	u32 m_input_shift = 0xffffff;
 
+	u8 m_smp_count = 0;
+	u8 m_smp_command = 0;
+	u8 m_smp_data = 0;
+	u8 m_reel_position[3] = {};
+	u8 m_running = 0;
+	u16 m_smp_reply = 0;
+
+	u8 m_coin_command = 0;
+	u8 m_coin_count = 0;
+	u8 m_coin_index = 0;
+	bool m_coin_enabled = false;
+	u16 m_coin_reply = 0;
+	u64 m_coin_start = 0;
+
+	void coin_w(u8 data);
+	void smp_clock(bool bit);
 	void control_w(u8 data);
 	void sound_w(u8 data);
 	u8 status_r();
@@ -101,6 +125,18 @@ void gse3_state::machine_start()
 	save_item(NAME(m_address_shift));
 	save_item(NAME(m_output_shift));
 	save_item(NAME(m_input_shift));
+	save_item(NAME(m_coin_command));
+	save_item(NAME(m_coin_count));
+	save_item(NAME(m_coin_index));
+	save_item(NAME(m_coin_enabled));
+	save_item(NAME(m_coin_reply));
+	save_item(NAME(m_coin_start));
+	save_item(NAME(m_smp_reply));
+	save_item(NAME(m_running));
+	save_item(NAME(m_reel_position));
+	save_item(NAME(m_smp_data));
+	save_item(NAME(m_smp_command));
+	save_item(NAME(m_smp_count));
 }
 
 void gse3_state::machine_reset()
@@ -109,7 +145,14 @@ void gse3_state::machine_reset()
 	m_bus_address = 0;
 	m_address_shift = 0;
 	std::fill(std::begin(m_output_shift), std::end(m_output_shift), 0);
-	m_input_shift = 0xffff;
+	m_input_shift = 0xffffff;
+	m_coin_command = m_coin_count = m_coin_index = 0;
+	m_coin_reply = 0;
+	m_coin_start = 0;
+	m_coin_enabled = false;
+	m_smp_count = m_smp_command = m_smp_data = m_running = 0;
+	m_smp_reply = 0;
+	std::fill(std::begin(m_reel_position), std::end(m_reel_position), 0);
 }
 
 u8 gse3_state::status_r()
@@ -117,7 +160,14 @@ u8 gse3_state::status_r()
 	// Bit 5 is the active-low sound busy signal
 	// Bit 7 is the serial bus return line.
 	// TODO: Identify other inputs.
-	return (BIT(m_input_shift, 15) << 7) | (m_oki->busy_r() << 5) | 0x5f;
+	bool serial = BIT(m_input_shift, 23);
+	if (!m_bus_address && m_coin_reply)
+	{
+		// The receive loop samples every 140 CPU cycles (approximate).
+		u64 const bit = (m_maincpu->total_cycles() - m_coin_start) / 140;
+		serial = (bit >= 10) || BIT(m_coin_reply, bit);
+	}
+	return (serial << 7) | (m_oki->busy_r() << 5) | 0x5f;
 }
 
 void gse3_state::sound_w(u8 data)
@@ -125,6 +175,118 @@ void gse3_state::sound_w(u8 data)
 	// Seven-bit phrase number and active-low ST.
 	m_oki->write(data & 0x7f);
 	m_oki->st_w(BIT(data, 7));
+}
+
+// Partial coin unit protocol. The host writes once per bit period, even
+// for consecutive identical bits. Timing and actual coin handling are TODO.
+void gse3_state::coin_w(u8 data)
+{
+	if (m_bus_address == 0xf)
+	{
+		// Start, seven data bits LSB first, odd parity, low and stop.
+		if (m_coin_count == 11 || (!m_coin_count && BIT(data, 4)))
+			return;
+		if (m_coin_count >= 1 && m_coin_count <= 8)
+			m_coin_command = (m_coin_command >> 1) | (BIT(data, 4) << 7);
+		if (++m_coin_count == 11)
+		{
+			if (!BIT(data, 4) || !(std::popcount(m_coin_command) & 1))
+			{
+				m_coin_count = 0;
+				return;
+			}
+			m_coin_index = 0;
+			m_coin_command &= 0x7f;
+			if (m_coin_command == 0x10 || m_coin_command == 0x20)
+				m_coin_enabled = m_coin_command == 0x20;
+		}
+	}
+	else if (!m_bus_address && (m_coin_count == 11 || m_coin_reply))
+	{
+		if (BIT(m_control, 3) && !BIT(data, 3))
+		{
+			if (m_coin_reply)
+			{
+				// Host acknowledges the stop bit.
+				m_coin_reply = 0;
+				return;
+			}
+
+			// Echo the command, then send status with bit 7 set on the last byte.
+			u8 value = m_coin_command;
+			if (m_coin_index)
+			{
+				value = 0x80;
+				if (m_coin_command == 0x40)
+					value |= ioport("DOOR")->read();
+				else if (m_coin_command == 0x41 && m_coin_index == 1)
+					value = m_coin_enabled ? 0x50 : 0x40;
+				else if ((m_coin_command == 0x50 && m_coin_index < 5) || (m_coin_command == 0x70 && m_coin_index < 3))
+					value = 0;
+				if (BIT(value, 7))
+					m_coin_count = 0;
+			}
+			++m_coin_index;
+			// Start, eight data bits, even parity, stop.
+			m_coin_start = m_maincpu->total_cycles();
+			m_coin_reply = 0x400 | ((std::popcount(value) & 1) << 9) | (value << 1);
+		}
+	}
+}
+
+// Stepper motor processor, serial address E. The data latch clocks this
+// link directly. Both directions use MSB first and odd parity.
+void gse3_state::smp_clock(bool bit)
+{
+	m_input_shift = 0xffffff;
+	if (m_smp_reply)
+	{
+		// Eight data bits, parity and a final strobe from the host.
+		if (m_smp_reply != 0x8000 && BIT(m_smp_reply, 15))
+			m_input_shift = 0x7fffff;
+		m_smp_reply <<= 1;
+		return;
+	}
+
+	if (m_smp_count < 8)
+	{
+		m_smp_command = (m_smp_command << 1) | bit;
+		if (++m_smp_count == 8 && (std::popcount(m_smp_command) & 1))
+			m_input_shift = 0x7fffff; // acknowledge
+		return;
+	}
+
+	m_smp_count = 0;
+	if (!(std::popcount(m_smp_command) & 1))
+		return;
+
+	// Minimal three-reel model. Stops are instantaneous for now.
+	u8 const command = m_smp_command & 0x7f;
+	unsigned const reel = command & 7;
+	u8 reply;
+	if ((command & 0x70) == 0x60)
+		m_smp_data = (m_smp_data >> 4) | (command << 4);
+	else if (command >= 0x20 && command <= 0x22)
+		m_running |= 1U << reel;
+	else if (command >= 0x30 && command <= 0x32)
+	{
+		m_running &= ~(1U << reel);
+		m_reel_position[reel] = m_smp_data;
+	}
+	else
+	{
+		if (command >= 0x70 && command <= 0x72)
+			reply = 0x03; // reel status, no faults
+		else if (command == 0x78)
+			reply = m_running;
+		else if (command >= 0x38 && command <= 0x3a)
+			reply = m_reel_position[reel];
+		else
+			return;
+
+		// The low marker bit keeps the reply active through the last strobe.
+		m_smp_reply = (reply << 8) | ((~std::popcount(reply) & 1) << 7) | 0x40;
+	}
 }
 
 void gse3_state::control_w(u8 data)
@@ -141,12 +303,29 @@ void gse3_state::control_w(u8 data)
 	}
 
 	if (BIT(m_control, 6) && !BIT(data, 6))
+	{
 		m_bus_address = m_address_shift;
+		if (m_bus_address == 0xf)
+		{
+			m_coin_count = 0;
+			m_coin_reply = 0;
+		}
+	}
+	else if (BIT(data, 6) && BIT(data, 5))
+		coin_w(data);
 
 	if (BIT(m_control, 4) && !BIT(data, 4))
 	{
 		switch (m_bus_address)
 		{
+		case 0x9:
+			// IFC identification nibble, buttons and active-low DIP switches.
+			// The serial return line is inverted by the host.
+			m_input_shift = 0x500000 | (ioport("IFC_KEYS")->read() << 16) | ioport("IFC")->read();
+			break;
+		case 0xe:
+			smp_clock(!BIT(data, 3));
+			break;
 		case 0x8:
 			// IFC: five segment bytes at EB80-EB84, followed by a control byte.
 			// Keep the existing diagnostic outputs for the complete chain.
@@ -159,6 +338,10 @@ void gse3_state::control_w(u8 data)
 			}
 			break;
 		case 0x6:
+			// Cabinet displays at EB60-EB6F, including startup errors.
+			for (unsigned i = 0; i < 16; ++i)
+				m_cabinet_digits[i] = bitswap<8>(~m_output_shift[15 - i], 3, 1, 5, 4, 2, 7, 6, 0);
+			[[fallthrough]];
 		case 0xb:
 			// Cabinet assignment is provisional; keep the complete chains visible.
 			for (unsigned i = 0; i < ((m_bus_address == 6) ? 16 : 6); ++i)
@@ -166,7 +349,7 @@ void gse3_state::control_w(u8 data)
 					m_lamps[i + ((m_bus_address == 6) ? 0 : 16)][bit] = BIT(m_output_shift[15 - i], bit) ^ (m_bus_address == 6);
 			break;
 		default:
-			m_input_shift = 0xffff;
+			m_input_shift = 0xffffff;
 			break;
 		}
 	}
@@ -206,6 +389,15 @@ static INPUT_PORTS_START( gse3 )
 	PORT_DIPSETTING(   0x01, "Euro")
 	PORT_DIPSETTING(   0x00, "DM")
 	PORT_BIT(0xfe, IP_ACTIVE_LOW, IPT_UNUSED) //unlabeled
+
+	PORT_START("DOOR")
+	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_DOOR) PORT_CODE(KEYCODE_O) PORT_NAME("Front Door") PORT_TOGGLE
+
+	PORT_START("IFC_KEYS")
+	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_CODE(KEYCODE_4_PAD) PORT_NAME("IFC T4 - Previous")
+	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_OTHER) PORT_CODE(KEYCODE_3_PAD) PORT_NAME("IFC T3 - Select / Cancel")
+	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_OTHER) PORT_CODE(KEYCODE_2_PAD) PORT_NAME("IFC T2 - Next")
+	PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_OTHER) PORT_CODE(KEYCODE_1_PAD) PORT_NAME("IFC T1 - Clear")
 
 	PORT_START("IFC")
 	PORT_DIPNAME(0x01, 0x00, "Disable Sound") PORT_DIPLOCATION("SW3:1") // Sound abgeschaltet
