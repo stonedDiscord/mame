@@ -13,7 +13,7 @@
 class adp_sus_device : public device_t
 {
 public:
-	void set_large_nvram() { m_large_nvram = true; }
+	void set_nvram_size(u32 size) { m_nvram_size = size; }
 	void set_steuereinheit(const finder_base &board) { m_steuereinheit.set_tag(board); }
 	void set_rom_region(const char *tag) { m_rom_region = tag; }
 	nvram_device &nvram() { return *subdevice<nvram_device>("nvram"); }
@@ -27,7 +27,7 @@ private:
 	void program_map(address_map &map) ATTR_COLD;
 	void cpu_space_map(address_map &map) ATTR_COLD;
 	bool const m_has_rtc;
-	bool m_large_nvram;
+	u32 m_nvram_size;
 	const char *m_rom_region;
 	required_device<m68000_device> m_maincpu;
 	required_device<adp_steuereinheit_device> m_steuereinheit;

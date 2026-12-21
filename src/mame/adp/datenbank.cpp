@@ -49,21 +49,20 @@ Patent: DE10142537A1
 
 #include "emu.h"
 
-#include "cpu/m68000/m68020.h"
+#include "adp_steuereinheit.h"
+#include "soundkarte.h"
+#include "videocontroller.h"
+
 #include "cpu/m68000/m68000.h"
-#include "machine/68340.h"
+#include "cpu/m68000/m68020.h"
 #include "machine/nvram.h"
 #include "machine/rtc4543.h"
 #include "machine/zulassungskarte2.h"
-#include "video/hd63484.h"
-#include "videocontroller.h"
-#include "adp_steuereinheit.h"
-#include "soundkarte.h"
-#include "emupal.h"
-#include "screen.h"
 
-#include "stellafr.lh"
+#include <algorithm>
+
 #include "jackj183.lh"
+#include "stellafr.lh"
 
 //#define VERBOSE 1
 #include "logmacro.h"
@@ -121,10 +120,8 @@ private:
 	uint16_t m_out_ma1 = 0;
 	uint16_t m_out_ma2 = 0;
 	uint16_t m_out_me = 0;
-	uint16_t m_out_data3 = 0;
 	uint16_t m_out_mux1 = 0;
 	uint16_t m_out_mux2 = 0;
-	uint8_t m_out_aw2 = 0;
 
 	uint8_t m_strobe = 0;
 	uint8_t m_anz_bank = 0;
@@ -231,7 +228,6 @@ void datenbank_state::mux2_w(uint8_t data)
 {
 	bool enme1  = BIT(data, board::U5_EN1ME);
 	bool enme2  = BIT(data, board::U5_EN2ME);
-	bool aw2    = BIT(data, board::U5_AW2);
 	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
 	bool enmux2 = BIT(data, board::U5_ENMUX2);
 
@@ -245,8 +241,6 @@ void datenbank_state::mux2_w(uint8_t data)
 	{
 		LOG("2MA  %04x\n",m_out_ma2);
 	}
-
-	m_out_aw2 = (m_out_aw2 << 1) | aw2;
 
 	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
 		m_anz_bank = 0;
@@ -276,7 +270,6 @@ void datenbank_state::mux_w(uint8_t data)
 	m_out_ma2   = (m_out_ma2   << 1) | BIT(data, board::U1_2MA);
 	m_steuereinheit->serial_data_w(data);
 	m_out_me    = (m_out_me    << 1) | BIT(data, board::U1_ME);
-	m_out_data3 = (m_out_data3 << 1) | BIT(data, board::U1_D3OUT);
 	m_out_mux1  = (m_out_mux1  << 1) | BIT(data, board::U1_MUX1);
 	m_out_mux2  = (m_out_mux2  << 1) | BIT(data, board::U1_MUX2);
 }
@@ -368,10 +361,8 @@ void datenbank_state::machine_start()
 	save_item(NAME(m_out_ma1));
 	save_item(NAME(m_out_ma2));
 	save_item(NAME(m_out_me));
-	save_item(NAME(m_out_data3));
 	save_item(NAME(m_out_mux1));
 	save_item(NAME(m_out_mux2));
-	save_item(NAME(m_out_aw2));
 	save_item(NAME(m_strobe));
 	save_item(NAME(m_anz_bank));
 	save_item(NAME(m_anz_cycle));
@@ -385,25 +376,17 @@ void datenbank_state::machine_start()
 void datenbank_state::machine_reset()
 {
 	m_gpt_port = 0;
-	// The application distinguishes a cold start by the initial stack pointer.
-	// Patch the writable vector because the CPU fetches it after machine_reset.
-	m_maincpu->space(AS_PROGRAM).write_dword(0x000000, 0x000ffffe);
-
-	// The boot ROM checks this marker in the CPU board's local work RAM.
-	m_maincpu->space(AS_PROGRAM).write_dword(0xfffd00, 0x494e4954);
-
 	m_out_ma1 = 0;
 	m_out_ma2 = 0;
 	m_out_me = 0;
-	m_out_data3 = 0;
 	m_out_mux1 = 0;
 	m_out_mux2 = 0;
-	m_out_aw2 = 0;
 	m_strobe = 0;
 	m_anz_bank = 0;
 	m_anz_cycle = 0;
 	m_anz_prevpos = -1;
-	std::memset(m_segments, 0, sizeof(m_segments));
+	for (auto &row : m_segments)
+		std::ranges::fill(row, 0);
 	update_digits();
 }
 
@@ -421,7 +404,7 @@ INPUT_PORTS_END
 void datenbank_state::db512(machine_config &config)
 {
 	// MC68331 (CPU32); use a 68020 core until its on-chip peripherals are available.
-	M68020(config, m_maincpu, 16000000);
+	M68020(config, m_maincpu, 16'000'000);
 	m_maincpu->set_addrmap(AS_PROGRAM, &datenbank_state::mem_map);
 	m_maincpu->set_addrmap(m68000_device::AS_CPU_SPACE, &datenbank_state::fc7_map);
 

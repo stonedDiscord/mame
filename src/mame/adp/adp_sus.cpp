@@ -37,7 +37,7 @@ DEFINE_DEVICE_TYPE(ADP_SUS_RTC, adp_sus_rtc_device, "adp_sus_rtc", "ADP SuS CPU 
 adp_sus_device::adp_sus_device(const machine_config &mconfig, device_type type, const char *tag, device_t *owner, u32 clock, bool rtc) :
 	device_t(mconfig, type, tag, owner, clock),
 	m_has_rtc(rtc),
-	m_large_nvram(false),
+	m_nvram_size(rtc ? 0x40000 : 0x10000),
 	m_rom_region(finder_base::DUMMY_TAG),
 	m_maincpu(*this, "maincpu"),
 	m_steuereinheit(*this, finder_base::DUMMY_TAG),
@@ -74,11 +74,8 @@ void adp_sus_device::program_map(address_map &map)
 {
 	map(0x000000, 0x0fffff).rom().region(m_rom_region, 0);
 	if (m_has_rtc)
-		map(0x400000, 0x40001f).rw(m_rtc, FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
-	if (m_has_rtc || m_large_nvram)
-		map(0xfc0000, 0xffffff).ram().share("nvram");
-	else
-		map(0xff0000, 0xffffff).ram().share("nvram");
+		map(0x400000, 0x40001f).umask16(0x00ff).rw(m_rtc, FUNC(msm6242_device::read), FUNC(msm6242_device::write));
+	map(0x1000000 - m_nvram_size, 0xffffff).ram().share("nvram");
 	map(0x800000, 0xbfffff).rw(m_steuereinheit, FUNC(adp_steuereinheit_device::read), FUNC(adp_steuereinheit_device::write));
 }
 

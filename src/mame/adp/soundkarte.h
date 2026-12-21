@@ -16,7 +16,7 @@ public:
 
 	void set_sample_region(const char *tag) { subdevice<ymz280b_device>("ymz")->set_device_rom_tag(tag); }
 	void duart_output_w(u8 data);
-	u8 data_r() { return !BIT(m_port_d, 1); }
+	u8 data_r() { return m_reply; }
 
 protected:
 	virtual void device_add_mconfig(machine_config &config) override ATTR_COLD;
@@ -31,6 +31,8 @@ private:
 	void port_d_w(u8 data);
 	void port_b_w(u8 data);
 	void ymz_irq_w(int state);
+	TIMER_CALLBACK_MEMBER(host_lines_w);
+	TIMER_CALLBACK_MEMBER(reply_w);
 
 	required_device<at90s2313_device> m_mcu;
 	required_device<ymz280b_device> m_ymz;
@@ -39,6 +41,7 @@ private:
 	u8 m_read_latch;
 	bool m_host_data;
 	bool m_host_clock;
+	bool m_reply;
 	bool m_ymz_irq;
 };
 

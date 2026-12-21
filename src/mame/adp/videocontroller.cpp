@@ -150,17 +150,21 @@ void adp_videocontroller_device::write(offs_t offset, u16 data, u16 mem_mask)
 u16 adp_videocontroller_encoder_device::read(offs_t offset, u16 mem_mask)
 {
 	if (offset == RAMDAC_MASK)
-		return m_ramdac->mask_r();
+		return ACCESSING_BITS_0_7 ? 0xff00 | m_ramdac->mask_r() : 0xffff;
 	return adp_videocontroller_device::read(offset, mem_mask);
 }
 
 void adp_videocontroller_encoder_device::write(offs_t offset, u16 data, u16 mem_mask)
 {
-	switch (offset)
+	if (offset < RAMDAC_INDEX || offset > RAMDAC_MASK)
+		adp_videocontroller_device::write(offset, data, mem_mask);
+	else if (ACCESSING_BITS_0_7)
 	{
-	case RAMDAC_INDEX:   m_ramdac->index_w(data); break;
-	case RAMDAC_PALETTE: m_ramdac->pal_w(data); break;
-	case RAMDAC_MASK:    m_ramdac->mask_w(data); break;
-	default:             adp_videocontroller_device::write(offset, data, mem_mask); break;
+		switch (offset)
+		{
+		case RAMDAC_INDEX:   m_ramdac->index_w(data); break;
+		case RAMDAC_PALETTE: m_ramdac->pal_w(data); break;
+		case RAMDAC_MASK:    m_ramdac->mask_w(data); break;
+		}
 	}
 }

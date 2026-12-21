@@ -139,8 +139,7 @@ private:
 	void duart_output_w(u8 data);
 	u8 duart_input_r();
 	u8 psg_port_a_r() { return m_psg_port_a_cb(); }
-	void serienplan0_w(u8 data) { m_serienplan_cb[0](data); }
-	void serienplan1_w(u8 data) { m_serienplan_cb[1](data); }
+	template <unsigned Slot> void serienplan_w(u8 data) { m_serienplan_cb[Slot](data); }
 	void serial_b_tx_w(int state) { m_serial_b_tx_cb(state); }
 	void irq_w(int state);
 

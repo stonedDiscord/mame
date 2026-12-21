@@ -34,6 +34,7 @@ adp_soundkarte_device::adp_soundkarte_device(const machine_config &mconfig, cons
 	, m_read_latch(0xff)
 	, m_host_data(true)
 	, m_host_clock(true)
+	, m_reply(false)
 	, m_ymz_irq(false)
 {
 }
@@ -46,7 +47,7 @@ const tiny_rom_entry *adp_soundkarte_device::device_rom_region() const
 void adp_soundkarte_device::device_add_mconfig(machine_config &config)
 {
 	// Oscillator frequencies are provisional.
-	AT90S2313(config, m_mcu, 8_MHz_XTAL);
+	AT90S2313(config, m_mcu, 8'000'000);
 	m_mcu->set_eeprom_tag("soundeeprom");
 	m_mcu->set_addrmap(AS_PROGRAM, &adp_soundkarte_device::mcu_map);
 	m_mcu->gpio_in<at90s2313_device::GPIOB>().set(FUNC(adp_soundkarte_device::port_b_r));
@@ -55,7 +56,7 @@ void adp_soundkarte_device::device_add_mconfig(machine_config &config)
 	m_mcu->gpio_out<at90s2313_device::GPIOD>().set(FUNC(adp_soundkarte_device::port_d_w));
 
 	SPEAKER(config, "speaker").front_center();
-	YMZ280B(config, m_ymz, 16.9344_MHz_XTAL);
+	YMZ280B(config, m_ymz, 16'934'400);
 	m_ymz->irq_handler().set(FUNC(adp_soundkarte_device::ymz_irq_w));
 	m_ymz->add_route(ALL_OUTPUTS, "speaker", 0.5);
 }
@@ -72,6 +73,7 @@ void adp_soundkarte_device::device_start()
 	save_item(NAME(m_read_latch));
 	save_item(NAME(m_host_data));
 	save_item(NAME(m_host_clock));
+	save_item(NAME(m_reply));
 	save_item(NAME(m_ymz_irq));
 }
 
@@ -80,15 +82,24 @@ void adp_soundkarte_device::device_reset()
 	m_port_b = 0xff;
 	m_port_d = 0xff;
 	m_read_latch = 0xff;
-	m_host_data = true;
-	m_host_clock = true;
+	m_reply = false;
 	m_ymz_irq = false;
 }
 
 void adp_soundkarte_device::duart_output_w(u8 data)
 {
-	m_host_data = !BIT(data, 2);
-	m_host_clock = !BIT(data, 0);
+	machine().scheduler().synchronize(timer_expired_delegate(FUNC(adp_soundkarte_device::host_lines_w), this), data);
+}
+
+TIMER_CALLBACK_MEMBER(adp_soundkarte_device::reply_w)
+{
+	m_reply = param;
+}
+
+TIMER_CALLBACK_MEMBER(adp_soundkarte_device::host_lines_w)
+{
+	m_host_data = !BIT(param, 2);
+	m_host_clock = !BIT(param, 0);
 	m_mcu->pd_w<3>(m_host_clock);
 }
 
@@ -111,6 +122,8 @@ void adp_soundkarte_device::port_d_w(u8 data)
 {
 	const u8 changed = m_port_d ^ data;
 	m_port_d = data;
+	if (BIT(changed, 1))
+		machine().scheduler().synchronize(timer_expired_delegate(FUNC(adp_soundkarte_device::reply_w), this), !BIT(data, 1));
 	const unsigned address = BIT(data, 4);
 	if (BIT(changed, 5) && BIT(data, 5))
 		m_ymz->write(address, m_port_b);

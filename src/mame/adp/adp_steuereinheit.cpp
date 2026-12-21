@@ -57,7 +57,7 @@ Connectors:
 
 #include "emu.h"
 #include "adp_steuereinheit.h"
-#include "bus/adp/bus.h"
+
 #include "bus/rs232/rs232.h"
 #include "machine/microtch.h"
 
@@ -150,8 +150,8 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	ay8910_device &psg(YM2149(config, m_psg, clock / 2));
 	set_psg_output(clock / 2, 0.90);
 	psg.port_a_read_callback().set(FUNC(adp_steuereinheit_device::psg_port_a_r));
-	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan0_w));
-	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr).latch_callback().set(FUNC(adp_steuereinheit_device::serienplan1_w));
+	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan_w<0>));
+	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr).latch_callback().set(FUNC(adp_steuereinheit_device::serienplan_w<1>));
 	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
 	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr)
 		.multidrop_callback().set(FUNC(adp_steuereinheit_device::coin_rx_w));
@@ -306,4 +306,3 @@ void adp_steuereinheit_device::write(offs_t offset, u16 data, u16 mem_mask)
 		break;
 	}
 }
-
