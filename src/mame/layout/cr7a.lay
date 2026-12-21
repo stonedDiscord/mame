@@ -39,6 +39,20 @@ license:CC0-1.0
 		<text string="Cabinet displays"><color red="1" green="1" blue="1" /></text>
 	</element>
 
+	<group name="lamp_matrix">
+		<repeat count="21">
+			<param name="row" start="0" increment="1" />
+			<param name="y" start="0" increment="15" />
+			<repeat count="8">
+				<param name="bit" start="0" increment="1" />
+				<param name="x" start="0" increment="25" />
+				<element name="lamp~row~~bit~" ref="lamp">
+					<bounds x="~x~" y="~y~" width="20" height="12" />
+				</element>
+			</repeat>
+		</repeat>
+	</group>
+
 	<view name="IFC service display">
 		<element name="led_error" ref="red_led"><bounds x="135" y="23" width="20" height="20" /></element>
 		<element ref="ifc_label"><bounds x="0" y="0" width="120" height="12" /></element>
@@ -53,6 +67,7 @@ license:CC0-1.0
 			<param name="x" start="0" increment="13" />
 			<element name="cabinet_digit~index~" ref="digit"><bounds x="~x~" y="75" width="11" height="17" /></element>
 		</repeat>
+		<group ref="lamp_matrix"><bounds x="0" y="105" width="195" height="312" /></group>
 	</view>
 
 	<view name="Internal Layout">
@@ -249,181 +264,6 @@ license:CC0-1.0
 		<element name="digit3" ref="digit"><bounds x="75" y="0" width="20" height="30" /></element>
 		<element name="digit4" ref="digit"><bounds x="100" y="0" width="20" height="30" /></element>
 		<element name="digit5" ref="digit"><bounds x="125" y="0" width="20" height="30" /></element>
-		<element name="lamp00" ref="lamp"><bounds x="0" y="40" width="20" height="12" /></element>
-		<element name="lamp01" ref="lamp"><bounds x="25" y="40" width="20" height="12" /></element>
-		<element name="lamp02" ref="lamp"><bounds x="50" y="40" width="20" height="12" /></element>
-		<element name="lamp03" ref="lamp"><bounds x="75" y="40" width="20" height="12" /></element>
-		<element name="lamp04" ref="lamp"><bounds x="100" y="40" width="20" height="12" /></element>
-		<element name="lamp05" ref="lamp"><bounds x="125" y="40" width="20" height="12" /></element>
-		<element name="lamp06" ref="lamp"><bounds x="150" y="40" width="20" height="12" /></element>
-		<element name="lamp07" ref="lamp"><bounds x="175" y="40" width="20" height="12" /></element>
-		<element name="lamp10" ref="lamp"><bounds x="0" y="55" width="20" height="12" /></element>
-		<element name="lamp11" ref="lamp"><bounds x="25" y="55" width="20" height="12" /></element>
-		<element name="lamp12" ref="lamp"><bounds x="50" y="55" width="20" height="12" /></element>
-		<element name="lamp13" ref="lamp"><bounds x="75" y="55" width="20" height="12" /></element>
-		<element name="lamp14" ref="lamp"><bounds x="100" y="55" width="20" height="12" /></element>
-		<element name="lamp15" ref="lamp"><bounds x="125" y="55" width="20" height="12" /></element>
-		<element name="lamp16" ref="lamp"><bounds x="150" y="55" width="20" height="12" /></element>
-		<element name="lamp17" ref="lamp"><bounds x="175" y="55" width="20" height="12" /></element>
-		<element name="lamp20" ref="lamp"><bounds x="0" y="70" width="20" height="12" /></element>
-		<element name="lamp21" ref="lamp"><bounds x="25" y="70" width="20" height="12" /></element>
-		<element name="lamp22" ref="lamp"><bounds x="50" y="70" width="20" height="12" /></element>
-		<element name="lamp23" ref="lamp"><bounds x="75" y="70" width="20" height="12" /></element>
-		<element name="lamp24" ref="lamp"><bounds x="100" y="70" width="20" height="12" /></element>
-		<element name="lamp25" ref="lamp"><bounds x="125" y="70" width="20" height="12" /></element>
-		<element name="lamp26" ref="lamp"><bounds x="150" y="70" width="20" height="12" /></element>
-		<element name="lamp27" ref="lamp"><bounds x="175" y="70" width="20" height="12" /></element>
-		<element name="lamp30" ref="lamp"><bounds x="0" y="85" width="20" height="12" /></element>
-		<element name="lamp31" ref="lamp"><bounds x="25" y="85" width="20" height="12" /></element>
-		<element name="lamp32" ref="lamp"><bounds x="50" y="85" width="20" height="12" /></element>
-		<element name="lamp33" ref="lamp"><bounds x="75" y="85" width="20" height="12" /></element>
-		<element name="lamp34" ref="lamp"><bounds x="100" y="85" width="20" height="12" /></element>
-		<element name="lamp35" ref="lamp"><bounds x="125" y="85" width="20" height="12" /></element>
-		<element name="lamp36" ref="lamp"><bounds x="150" y="85" width="20" height="12" /></element>
-		<element name="lamp37" ref="lamp"><bounds x="175" y="85" width="20" height="12" /></element>
-		<element name="lamp40" ref="lamp"><bounds x="0" y="100" width="20" height="12" /></element>
-		<element name="lamp41" ref="lamp"><bounds x="25" y="100" width="20" height="12" /></element>
-		<element name="lamp42" ref="lamp"><bounds x="50" y="100" width="20" height="12" /></element>
-		<element name="lamp43" ref="lamp"><bounds x="75" y="100" width="20" height="12" /></element>
-		<element name="lamp44" ref="lamp"><bounds x="100" y="100" width="20" height="12" /></element>
-		<element name="lamp45" ref="lamp"><bounds x="125" y="100" width="20" height="12" /></element>
-		<element name="lamp46" ref="lamp"><bounds x="150" y="100" width="20" height="12" /></element>
-		<element name="lamp47" ref="lamp"><bounds x="175" y="100" width="20" height="12" /></element>
-		<element name="lamp50" ref="lamp"><bounds x="0" y="115" width="20" height="12" /></element>
-		<element name="lamp51" ref="lamp"><bounds x="25" y="115" width="20" height="12" /></element>
-		<element name="lamp52" ref="lamp"><bounds x="50" y="115" width="20" height="12" /></element>
-		<element name="lamp53" ref="lamp"><bounds x="75" y="115" width="20" height="12" /></element>
-		<element name="lamp54" ref="lamp"><bounds x="100" y="115" width="20" height="12" /></element>
-		<element name="lamp55" ref="lamp"><bounds x="125" y="115" width="20" height="12" /></element>
-		<element name="lamp56" ref="lamp"><bounds x="150" y="115" width="20" height="12" /></element>
-		<element name="lamp57" ref="lamp"><bounds x="175" y="115" width="20" height="12" /></element>
-		<element name="lamp60" ref="lamp"><bounds x="0" y="130" width="20" height="12" /></element>
-		<element name="lamp61" ref="lamp"><bounds x="25" y="130" width="20" height="12" /></element>
-		<element name="lamp62" ref="lamp"><bounds x="50" y="130" width="20" height="12" /></element>
-		<element name="lamp63" ref="lamp"><bounds x="75" y="130" width="20" height="12" /></element>
-		<element name="lamp64" ref="lamp"><bounds x="100" y="130" width="20" height="12" /></element>
-		<element name="lamp65" ref="lamp"><bounds x="125" y="130" width="20" height="12" /></element>
-		<element name="lamp66" ref="lamp"><bounds x="150" y="130" width="20" height="12" /></element>
-		<element name="lamp67" ref="lamp"><bounds x="175" y="130" width="20" height="12" /></element>
-		<element name="lamp70" ref="lamp"><bounds x="0" y="145" width="20" height="12" /></element>
-		<element name="lamp71" ref="lamp"><bounds x="25" y="145" width="20" height="12" /></element>
-		<element name="lamp72" ref="lamp"><bounds x="50" y="145" width="20" height="12" /></element>
-		<element name="lamp73" ref="lamp"><bounds x="75" y="145" width="20" height="12" /></element>
-		<element name="lamp74" ref="lamp"><bounds x="100" y="145" width="20" height="12" /></element>
-		<element name="lamp75" ref="lamp"><bounds x="125" y="145" width="20" height="12" /></element>
-		<element name="lamp76" ref="lamp"><bounds x="150" y="145" width="20" height="12" /></element>
-		<element name="lamp77" ref="lamp"><bounds x="175" y="145" width="20" height="12" /></element>
-		<element name="lamp80" ref="lamp"><bounds x="0" y="160" width="20" height="12" /></element>
-		<element name="lamp81" ref="lamp"><bounds x="25" y="160" width="20" height="12" /></element>
-		<element name="lamp82" ref="lamp"><bounds x="50" y="160" width="20" height="12" /></element>
-		<element name="lamp83" ref="lamp"><bounds x="75" y="160" width="20" height="12" /></element>
-		<element name="lamp84" ref="lamp"><bounds x="100" y="160" width="20" height="12" /></element>
-		<element name="lamp85" ref="lamp"><bounds x="125" y="160" width="20" height="12" /></element>
-		<element name="lamp86" ref="lamp"><bounds x="150" y="160" width="20" height="12" /></element>
-		<element name="lamp87" ref="lamp"><bounds x="175" y="160" width="20" height="12" /></element>
-		<element name="lamp90" ref="lamp"><bounds x="0" y="175" width="20" height="12" /></element>
-		<element name="lamp91" ref="lamp"><bounds x="25" y="175" width="20" height="12" /></element>
-		<element name="lamp92" ref="lamp"><bounds x="50" y="175" width="20" height="12" /></element>
-		<element name="lamp93" ref="lamp"><bounds x="75" y="175" width="20" height="12" /></element>
-		<element name="lamp94" ref="lamp"><bounds x="100" y="175" width="20" height="12" /></element>
-		<element name="lamp95" ref="lamp"><bounds x="125" y="175" width="20" height="12" /></element>
-		<element name="lamp96" ref="lamp"><bounds x="150" y="175" width="20" height="12" /></element>
-		<element name="lamp97" ref="lamp"><bounds x="175" y="175" width="20" height="12" /></element>
-		<element name="lamp100" ref="lamp"><bounds x="0" y="190" width="20" height="12" /></element>
-		<element name="lamp101" ref="lamp"><bounds x="25" y="190" width="20" height="12" /></element>
-		<element name="lamp102" ref="lamp"><bounds x="50" y="190" width="20" height="12" /></element>
-		<element name="lamp103" ref="lamp"><bounds x="75" y="190" width="20" height="12" /></element>
-		<element name="lamp104" ref="lamp"><bounds x="100" y="190" width="20" height="12" /></element>
-		<element name="lamp105" ref="lamp"><bounds x="125" y="190" width="20" height="12" /></element>
-		<element name="lamp106" ref="lamp"><bounds x="150" y="190" width="20" height="12" /></element>
-		<element name="lamp107" ref="lamp"><bounds x="175" y="190" width="20" height="12" /></element>
-		<element name="lamp110" ref="lamp"><bounds x="0" y="205" width="20" height="12" /></element>
-		<element name="lamp111" ref="lamp"><bounds x="25" y="205" width="20" height="12" /></element>
-		<element name="lamp112" ref="lamp"><bounds x="50" y="205" width="20" height="12" /></element>
-		<element name="lamp113" ref="lamp"><bounds x="75" y="205" width="20" height="12" /></element>
-		<element name="lamp114" ref="lamp"><bounds x="100" y="205" width="20" height="12" /></element>
-		<element name="lamp115" ref="lamp"><bounds x="125" y="205" width="20" height="12" /></element>
-		<element name="lamp116" ref="lamp"><bounds x="150" y="205" width="20" height="12" /></element>
-		<element name="lamp117" ref="lamp"><bounds x="175" y="205" width="20" height="12" /></element>
-		<element name="lamp120" ref="lamp"><bounds x="0" y="220" width="20" height="12" /></element>
-		<element name="lamp121" ref="lamp"><bounds x="25" y="220" width="20" height="12" /></element>
-		<element name="lamp122" ref="lamp"><bounds x="50" y="220" width="20" height="12" /></element>
-		<element name="lamp123" ref="lamp"><bounds x="75" y="220" width="20" height="12" /></element>
-		<element name="lamp124" ref="lamp"><bounds x="100" y="220" width="20" height="12" /></element>
-		<element name="lamp125" ref="lamp"><bounds x="125" y="220" width="20" height="12" /></element>
-		<element name="lamp126" ref="lamp"><bounds x="150" y="220" width="20" height="12" /></element>
-		<element name="lamp127" ref="lamp"><bounds x="175" y="220" width="20" height="12" /></element>
-		<element name="lamp130" ref="lamp"><bounds x="0" y="235" width="20" height="12" /></element>
-		<element name="lamp131" ref="lamp"><bounds x="25" y="235" width="20" height="12" /></element>
-		<element name="lamp132" ref="lamp"><bounds x="50" y="235" width="20" height="12" /></element>
-		<element name="lamp133" ref="lamp"><bounds x="75" y="235" width="20" height="12" /></element>
-		<element name="lamp134" ref="lamp"><bounds x="100" y="235" width="20" height="12" /></element>
-		<element name="lamp135" ref="lamp"><bounds x="125" y="235" width="20" height="12" /></element>
-		<element name="lamp136" ref="lamp"><bounds x="150" y="235" width="20" height="12" /></element>
-		<element name="lamp137" ref="lamp"><bounds x="175" y="235" width="20" height="12" /></element>
-		<element name="lamp140" ref="lamp"><bounds x="0" y="250" width="20" height="12" /></element>
-		<element name="lamp141" ref="lamp"><bounds x="25" y="250" width="20" height="12" /></element>
-		<element name="lamp142" ref="lamp"><bounds x="50" y="250" width="20" height="12" /></element>
-		<element name="lamp143" ref="lamp"><bounds x="75" y="250" width="20" height="12" /></element>
-		<element name="lamp144" ref="lamp"><bounds x="100" y="250" width="20" height="12" /></element>
-		<element name="lamp145" ref="lamp"><bounds x="125" y="250" width="20" height="12" /></element>
-		<element name="lamp146" ref="lamp"><bounds x="150" y="250" width="20" height="12" /></element>
-		<element name="lamp147" ref="lamp"><bounds x="175" y="250" width="20" height="12" /></element>
-		<element name="lamp150" ref="lamp"><bounds x="0" y="265" width="20" height="12" /></element>
-		<element name="lamp151" ref="lamp"><bounds x="25" y="265" width="20" height="12" /></element>
-		<element name="lamp152" ref="lamp"><bounds x="50" y="265" width="20" height="12" /></element>
-		<element name="lamp153" ref="lamp"><bounds x="75" y="265" width="20" height="12" /></element>
-		<element name="lamp154" ref="lamp"><bounds x="100" y="265" width="20" height="12" /></element>
-		<element name="lamp155" ref="lamp"><bounds x="125" y="265" width="20" height="12" /></element>
-		<element name="lamp156" ref="lamp"><bounds x="150" y="265" width="20" height="12" /></element>
-		<element name="lamp157" ref="lamp"><bounds x="175" y="265" width="20" height="12" /></element>
-		<element name="lamp160" ref="lamp"><bounds x="0" y="280" width="20" height="12" /></element>
-		<element name="lamp161" ref="lamp"><bounds x="25" y="280" width="20" height="12" /></element>
-		<element name="lamp162" ref="lamp"><bounds x="50" y="280" width="20" height="12" /></element>
-		<element name="lamp163" ref="lamp"><bounds x="75" y="280" width="20" height="12" /></element>
-		<element name="lamp164" ref="lamp"><bounds x="100" y="280" width="20" height="12" /></element>
-		<element name="lamp165" ref="lamp"><bounds x="125" y="280" width="20" height="12" /></element>
-		<element name="lamp166" ref="lamp"><bounds x="150" y="280" width="20" height="12" /></element>
-		<element name="lamp167" ref="lamp"><bounds x="175" y="280" width="20" height="12" /></element>
-		<element name="lamp170" ref="lamp"><bounds x="0" y="295" width="20" height="12" /></element>
-		<element name="lamp171" ref="lamp"><bounds x="25" y="295" width="20" height="12" /></element>
-		<element name="lamp172" ref="lamp"><bounds x="50" y="295" width="20" height="12" /></element>
-		<element name="lamp173" ref="lamp"><bounds x="75" y="295" width="20" height="12" /></element>
-		<element name="lamp174" ref="lamp"><bounds x="100" y="295" width="20" height="12" /></element>
-		<element name="lamp175" ref="lamp"><bounds x="125" y="295" width="20" height="12" /></element>
-		<element name="lamp176" ref="lamp"><bounds x="150" y="295" width="20" height="12" /></element>
-		<element name="lamp177" ref="lamp"><bounds x="175" y="295" width="20" height="12" /></element>
-		<element name="lamp180" ref="lamp"><bounds x="0" y="310" width="20" height="12" /></element>
-		<element name="lamp181" ref="lamp"><bounds x="25" y="310" width="20" height="12" /></element>
-		<element name="lamp182" ref="lamp"><bounds x="50" y="310" width="20" height="12" /></element>
-		<element name="lamp183" ref="lamp"><bounds x="75" y="310" width="20" height="12" /></element>
-		<element name="lamp184" ref="lamp"><bounds x="100" y="310" width="20" height="12" /></element>
-		<element name="lamp185" ref="lamp"><bounds x="125" y="310" width="20" height="12" /></element>
-		<element name="lamp186" ref="lamp"><bounds x="150" y="310" width="20" height="12" /></element>
-		<element name="lamp187" ref="lamp"><bounds x="175" y="310" width="20" height="12" /></element>
-		<element name="lamp190" ref="lamp"><bounds x="0" y="325" width="20" height="12" /></element>
-		<element name="lamp191" ref="lamp"><bounds x="25" y="325" width="20" height="12" /></element>
-		<element name="lamp192" ref="lamp"><bounds x="50" y="325" width="20" height="12" /></element>
-		<element name="lamp193" ref="lamp"><bounds x="75" y="325" width="20" height="12" /></element>
-		<element name="lamp194" ref="lamp"><bounds x="100" y="325" width="20" height="12" /></element>
-		<element name="lamp195" ref="lamp"><bounds x="125" y="325" width="20" height="12" /></element>
-		<element name="lamp196" ref="lamp"><bounds x="150" y="325" width="20" height="12" /></element>
-		<element name="lamp197" ref="lamp"><bounds x="175" y="325" width="20" height="12" /></element>
-		<element name="lamp200" ref="lamp"><bounds x="0" y="340" width="20" height="12" /></element>
-		<element name="lamp201" ref="lamp"><bounds x="25" y="340" width="20" height="12" /></element>
-		<element name="lamp202" ref="lamp"><bounds x="50" y="340" width="20" height="12" /></element>
-		<element name="lamp203" ref="lamp"><bounds x="75" y="340" width="20" height="12" /></element>
-		<element name="lamp204" ref="lamp"><bounds x="100" y="340" width="20" height="12" /></element>
-		<element name="lamp205" ref="lamp"><bounds x="125" y="340" width="20" height="12" /></element>
-		<element name="lamp206" ref="lamp"><bounds x="150" y="340" width="20" height="12" /></element>
-		<element name="lamp207" ref="lamp"><bounds x="175" y="340" width="20" height="12" /></element>
-		<element name="lamp210" ref="lamp"><bounds x="0" y="355" width="20" height="12" /></element>
-		<element name="lamp211" ref="lamp"><bounds x="25" y="355" width="20" height="12" /></element>
-		<element name="lamp212" ref="lamp"><bounds x="50" y="355" width="20" height="12" /></element>
-		<element name="lamp213" ref="lamp"><bounds x="75" y="355" width="20" height="12" /></element>
-		<element name="lamp214" ref="lamp"><bounds x="100" y="355" width="20" height="12" /></element>
-		<element name="lamp215" ref="lamp"><bounds x="125" y="355" width="20" height="12" /></element>
-		<element name="lamp216" ref="lamp"><bounds x="150" y="355" width="20" height="12" /></element>
-		<element name="lamp217" ref="lamp"><bounds x="175" y="355" width="20" height="12" /></element>
+		<group ref="lamp_matrix"><bounds x="0" y="40" width="195" height="312" /></group>
 	</view>
 </mamelayout>

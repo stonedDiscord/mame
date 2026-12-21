@@ -86,7 +86,7 @@ private:
 	output_finder<6> m_digits;
 	output_finder<16> m_cabinet_digits;
 	output_finder<5> m_ifc_digits;
-	output_finder<22, 8> m_lamps;
+	output_finder<21, 8> m_lamps;
 	output_finder<> m_led;
 
 	u8 m_control = 0xff;
@@ -114,6 +114,7 @@ private:
 	void coin_w(u8 data);
 	void smp_clock(bool bit);
 	void control_w(u8 data);
+	void lamps_w(unsigned row, unsigned bits, bool invert = false);
 	void sound_w(u8 data);
 	u8 status_r();
 
@@ -333,6 +334,12 @@ void gse3_state::smp_clock(bool bit)
 	}
 }
 
+void gse3_state::lamps_w(unsigned row, unsigned bits, bool invert)
+{
+	for (unsigned i = 0; i < bits; ++i)
+		m_lamps[row + i / 8][i % 8] = BIT(m_output_shift[15 - i / 8], i % 8) ^ invert;
+}
+
 void gse3_state::control_w(u8 data)
 {
 	// The firmware sends a four-bit address followed by up to 128 data bits.
@@ -385,13 +392,17 @@ void gse3_state::control_w(u8 data)
 			// Cabinet displays at EB60-EB6F, including startup errors.
 			for (unsigned i = 0; i < 16; ++i)
 				m_cabinet_digits[i] = bitswap<8>(~m_output_shift[15 - i], 3, 1, 5, 4, 2, 7, 6, 0);
-			[[fallthrough]];
-		case 0xb:
-			// Cabinet assignment is provisional; keep the complete chains visible.
-			for (unsigned i = 0; i < ((m_bus_address == 6) ? 16 : 6); ++i)
-				for (unsigned bit = 0; bit < 8; ++bit)
-					m_lamps[i + ((m_bus_address == 6) ? 0 : 16)][bit] = BIT(m_output_shift[15 - i], bit) ^ (m_bus_address == 6);
 			break;
+		// Serial output lengths from the Crown 7A table at 26B4.
+		// Keep partial bytes separate from the preceding address bits.
+		case 0x1: lamps_w(0, 48); break;
+		case 0x2: lamps_w(6, 14); break;
+		case 0x3: lamps_w(8, 14); break;
+		case 0x5: lamps_w(10, 8, true); break;
+		case 0x7: lamps_w(11, 8); break;
+		case 0xa: lamps_w(12, 10); break;
+		case 0xc: lamps_w(14, 5); break;
+		case 0xb: lamps_w(15, 48); break;
 		default:
 			m_input_shift = 0xffffff;
 			break;
