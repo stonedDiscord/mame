@@ -22,6 +22,8 @@
   * Lucky Roulette Plus (6-players, Spanish, set 1),            1990, unknown manufacturer.
   * Lucky Roulette Plus (6-players, Spanish, set 2),            1990, unknown manufacturer.
   * Monte (4-players Spanish cards game. Prototype, encrypted), 1989, Miky SRL.
+  * Rula (6-players roulette, encrypted),                       1991, Miky SRL.
+
 
   Special thanks to Rob Ragon for his invaluable cooperation.
 
@@ -49,6 +51,19 @@
   (note that this one has 6 horses instead of 7).
 
   It has four independent coin slots of 10-francs each.
+
+
+  * Rula
+  Miky SRL
+
+  6-players spanish roulette. Encrypted.
+
+  This game was designed to be presented in horizontal way, with a LEDs
+  roulette at the top of the playfield.
+
+  The first boot always shows a blue screen with "Falso Arranque". This
+  is related to a fail check against the NVRAM. Just reset and the game
+  will generate a new one and start normally.
 
 
 **************************************************************************
@@ -326,6 +341,7 @@
 
 #include "re800.lh"
 #include "luckyrlt.lh"
+#include "rula_v.lh"
 
 
 namespace {
@@ -377,6 +393,8 @@ private:
 	uint8_t mux_port_r();
 	void mux_port_w(uint8_t data);
 	void rula_mux_w(uint8_t data);
+	void rula_led_col_w(uint8_t data);
+	void rula_led_row_w(uint8_t data);
 	void wc_meters_w(uint8_t data);
 	void blitter_execute(int x, int y, int color, int width, int flag);
 	void corona_palette(palette_device &palette) const;
@@ -410,6 +428,8 @@ private:
 	uint8_t m_lamp = 0;
 	uint8_t m_lamp_old = 0;
 	uint8_t m_input_selector = 0;
+	uint8_t m_led_col = 0;
+
 	required_device<cpu_device> m_maincpu;
 	required_device<cpu_device> m_soundcpu;
 	required_device<screen_device> m_screen;
@@ -645,6 +665,51 @@ void corona_state::rula_mux_w(uint8_t data)
 }
 
 
+void corona_state::rula_led_col_w(uint8_t data)
+{
+/*  Roulette LEDs matrix (37 LEDs, 6 columns x 7 rows).
+
+    Port $E9: column strobe (active low, one column at a time).
+    Port $EF: row data (active high, one row at a time).
+
+    The program at $1E12 lights a single LED at a time, with
+    LED = (column * 7) + row, in the 0-36 range. The index
+    follows the position in the wheel (the number table at $B294
+    is the european wheel order).
+
+    HEX: 00 20 0F 13 04 15 02 19 11 22 06 1B 0D 24 0B 1E 08 17 0A 05 18 10 21 01 14 0E 1F 09 16 12 1D 07 1C 0C 23 03 1A
+    DEC: 00 32 15 19 04 21 02 25 17 34 06 27 13 36 11 30 08 23 10 05 24 16 33 01 20 14 31 09 22 18 29 07 28 12 35 03 26
+*/
+	m_led_col = ~data & 0x3f;
+}
+
+void corona_state::rula_led_row_w(uint8_t data)
+{
+	int col = -1;
+	int row = -1;
+
+	for (int i = 0; i < 6; i++)
+		if (BIT(m_led_col, i))
+			col = i;
+
+	for (int i = 0; i < 7; i++)
+		if (BIT(data, i))
+			row = i;
+
+	if (col >= 0 && row >= 0)
+	{
+		const uint8_t led = (col * 7) + row;
+
+		m_lamps[m_lamp_old] = 0;
+		m_lamps[led] = 1;
+		m_lamp_old = led;
+//      popmessage("LED: %02d", led);
+	}
+	else
+		m_lamps[m_lamp_old] = 0;
+}
+
+
 void corona_state::wc_meters_w(uint8_t data)
 {
 /*  - bits -
@@ -861,11 +926,11 @@ void corona_state::re800_sound_cpu_io_map(address_map &map)
 }
 
 
-/* Lucky Roulette
+/* Lucky Roulette Plus
 
   Blitter: F0-F4
   Status:  F5
-  Ball:    F9
+  Ball:    F9   (inverted LED-matrix)
 
   F8       R-   DIP switches?
   FA       R-   DIP switches?
@@ -930,7 +995,7 @@ void corona_state::monte_map(address_map &map)
 	map(0x4000, 0x5fff).mirror(0xa000).ram().share("nvram");
 	map(0x8000, 0xbfff).rom().region("maincpu", 0x4000);
 
-/*	Offset C000-C7FF contains some accessed offsets.
+/*  Offset C000-C7FF contains some accessed offsets.
     These place some cards upside-down randomly and fix the machine turning on counter.
 
     The offset $C760 is also $4760, related to the machine turning on counter.
@@ -960,11 +1025,11 @@ void corona_state::rula_cpu_io_map(address_map &map)
 
 	map(0xd8, 0xd8).w(FUNC(corona_state::rula_mux_w));          // mux selector & meters
 	map(0xdf, 0xdf).w(FUNC(corona_state::sound_latch_w));
-//	map(0xe9, 0xe9).nopw();                                     // related to ball. still not understood
+	map(0xe9, 0xe9).w(FUNC(corona_state::rula_led_col_w));      // roulette LEDs matrix column
 	map(0xeb, 0xeb).r(FUNC(corona_state::mux_port_r));
 	map(0xed, 0xed).portr("DSW2");
 	map(0xee, 0xee).portr("DSW1");
-//	map(0xef, 0xef).nopw();                                     // related to ball. still not understood
+	map(0xef, 0xef).w(FUNC(corona_state::rula_led_row_w));      // roulette LEDs matrix row
 }
 
 
@@ -1490,7 +1555,7 @@ static INPUT_PORTS_START( luckyrlt )
 	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )         PORT_DIPLOCATION("DSW2:8")  // placeholder for diplocation
 	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_BIT( 0xfc, IP_ACTIVE_LOW, IPT_UNKNOWN )   
+	PORT_BIT( 0xfc, IP_ACTIVE_LOW, IPT_UNKNOWN )
 INPUT_PORTS_END
 
 
@@ -1538,17 +1603,17 @@ static INPUT_PORTS_START( monte )
 	PORT_DIPSETTING(    0x02, "x2" )
 	PORT_DIPSETTING(    0x03, "x1" )
 
-//  The game uses bits 2, 3, and 4 for the house rate,
-//  adding a value of 2 to obtain rates from 2% to 9%
-    PORT_DIPNAME( 0x1c, 0x1c, "House Rate" )
-    PORT_DIPSETTING(    0x00, "2 %" )
-    PORT_DIPSETTING(    0x04, "3 %" )
-    PORT_DIPSETTING(    0x08, "4 %" )
-    PORT_DIPSETTING(    0x0c, "5 %" )
-    PORT_DIPSETTING(    0x10, "6 %" )
-    PORT_DIPSETTING(    0x14, "7 %" )
-    PORT_DIPSETTING(    0x18, "8 %" )
-    PORT_DIPSETTING(    0x1c, "9 %" )
+	// The game uses bits 2, 3, and 4 for the house rate,
+	// adding a value of 2 to obtain rates from 2% to 9%
+	PORT_DIPNAME( 0x1c, 0x1c, "House Rate" )
+	PORT_DIPSETTING(    0x00, "2 %" )
+	PORT_DIPSETTING(    0x04, "3 %" )
+	PORT_DIPSETTING(    0x08, "4 %" )
+	PORT_DIPSETTING(    0x0c, "5 %" )
+	PORT_DIPSETTING(    0x10, "6 %" )
+	PORT_DIPSETTING(    0x14, "7 %" )
+	PORT_DIPSETTING(    0x18, "8 %" )
+	PORT_DIPSETTING(    0x1c, "9 %" )
 
 	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unused ) )  // bit5 is not read
 	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
@@ -2096,7 +2161,7 @@ ROM_END
   Derivated work/hack from luckyrlt with more code,
   more routines, and simplified sound.
 
-*/  
+*/
 ROM_START(luckyrlta)
 	ROM_REGION( 0x10000, "maincpu", 0 )
 	ROM_LOAD("am27256.bin", 0x0000, 0x8000, CRC(a780a381) SHA1(ab9fb78bd3a21bc075451ef224845d161a5c672d) )
@@ -2139,7 +2204,8 @@ ROM_START(monte)
 ROM_END
 
 /*
-  Rula (roulette)
+  Rula
+  LEDs roulette
   Miki SRL.
   1991.
 
@@ -2148,7 +2214,8 @@ ROM_END
   Program is encrypted.
 
   Notes:
-  blitter and inputs seems mapped as winner81.
+  This game was designed to be installed horizontally,
+  with 3 controls sets for each side of the table.
 
 */
 ROM_START(rula)
@@ -2200,4 +2267,4 @@ GAMEL( 1991, luckyrlta, luckyrlt, luckyrlta, luckyrlt, corona_state, empty_init,
 
 // Miky SRL games
 GAME(  1989, monte,     0,        monte,     monte,    corona_state, init_monte, ROT0,   "Miky SRL",                 "Monte (4-players Spanish cards game. Prototype, encrypted)", 0 )
-GAME(  1991, rula,      0,        rula,      rula,     corona_state, init_monte, ROT90,  "Miky SRL",                 "Rula (6-players roulette, encrypted)",            MACHINE_NOT_WORKING )
+GAMEL( 1991, rula,      0,        rula,      rula,     corona_state, init_monte, ROT90,  "Miky SRL",                 "Rula (6-players roulette, encrypted)",            0,                        layout_rula_v )

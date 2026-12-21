@@ -66,6 +66,8 @@ DEFINE_DEVICE_TYPE(FLOPPY_35_ED,   floppy_35_ed,   "floppy_35_ed",   "3.5\" exte
 DEFINE_DEVICE_TYPE(FLOPPY_525_SSSD_35T, floppy_525_sssd_35t, "floppy_525_sssd_35t", "5.25\" single-sided single density 35-track floppy drive")
 DEFINE_DEVICE_TYPE(FLOPPY_525_SD_35T,   floppy_525_sd_35t,   "floppy_525_sd_35t",   "5.25\" double-sided single density 35-track floppy drive")
 DEFINE_DEVICE_TYPE(FLOPPY_525_VTECH,    floppy_525_vtech,    "floppy_525_vtech",    "5.25\" single-sided single density VTECH floppy drive")
+DEFINE_DEVICE_TYPE(FLOPPY_525_COMPUCOLOR, floppy_525_compucolor, "floppy_525_compucolor", "5.25\" single-sided single density Compucolor floppy drive")
+DEFINE_DEVICE_TYPE(FLOPPY_525_APPLE,    floppy_525_apple,    "floppy_525_apple",    "5.25\" single density Apple floppy drive")
 DEFINE_DEVICE_TYPE(FLOPPY_525_SSSD,     floppy_525_sssd,     "floppy_525_sssd",     "5.25\" single-sided single density floppy drive")
 DEFINE_DEVICE_TYPE(FLOPPY_525_SD,       floppy_525_sd,       "floppy_525_sd",       "5.25\" single density floppy drive")
 DEFINE_DEVICE_TYPE(FLOPPY_525_SSDD,     floppy_525_ssdd,     "floppy_525_ssdd",     "5.25\" single-sided double density floppy drive")
@@ -297,6 +299,7 @@ floppy_image_device::floppy_image_device(const machine_config &mconfig, device_t
 	m_cyl(0),
 	m_subcyl(0),
 	m_amplifier_freakout_time(attotime::from_usec(16)),
+	m_amplifier_freakout_delay(attotime::from_usec(16)),
 	m_image_dirty(false),
 	m_track_dirty(false),
 	m_writing(false),
@@ -608,6 +611,8 @@ void floppy_image_device::device_start()
 	save_item(NAME(m_cache_index));
 	save_item(NAME(m_cache_entry));
 	save_item(NAME(m_cache_weak));
+	save_item(NAME(m_cache_weak_start));
+	save_item(NAME(m_cache_weak_id));
 	save_item(NAME(m_image_dirty));
 	save_item(NAME(m_ready_counter));
 	save_item(NAME(m_phases));
@@ -969,6 +974,8 @@ bool floppy_image_device::twosid_r()
 	// Shugart TS# on pin 30, derived from index-hole position); the answer
 	// must come from the media itself, not from whether the host happens to
 	// have written to head 1 yet.  An unformatted SSSD diskette is still SS.
+	if (m_sides == 1)
+		return true;
 	if (!m_image)
 		return false;
 	switch (m_image->get_variant()) {
@@ -1044,6 +1051,18 @@ void floppy_image_device::stp_w(int state)
 			}
 		}
 		m_subcyl = 0;
+	}
+}
+
+void floppy_image_device::ss_w(int state)
+{
+	m_actual_ss = state;
+	if (m_sides > 1 && m_ss != state)
+	{
+		// The flux cache describes the old surface, and on an empty or
+		// all-neutral one it never expires by itself
+		cache_clear();
+		m_ss = state;
 	}
 }
 
@@ -1136,18 +1155,50 @@ attotime floppy_image_device::position_to_time(const attotime &base, int positio
 	return base + attotime::from_double(position/m_angular_speed);
 }
 
+namespace {
+
+bool is_neutral(u32 entry)
+{
+	u32 const type = entry & floppy_image::MG_MASK;
+	return type == floppy_image::MG_N || type == floppy_image::MG_D;
+}
+
+constexpr s64 WEAK_SLOT_NS = 60000;
+constexpr u32 WEAK_SPREAD_NS = 50000;
+
+// Chances out of 65536 of an Apple drive weak zone pulse
+// Tuned based on analysis of every .WOZ in the software list
+constexpr u32 APPLE_WEAK_FIRST = 29491;
+constexpr u32 APPLE_WEAK_BURST = 8192;
+
+} // anonymous namespace
+
 void floppy_image_device::cache_fill_index(const std::vector<uint32_t> &buf, int &index, attotime &base)
 {
-	int cells = buf.size();
+	int const cells = buf.size();
 
 	m_cache_index = index;
 	m_cache_start_time = position_to_time(base, buf[index] & floppy_image::TIME_MASK);
 	m_cache_entry = buf[m_cache_index];
 
-	index ++;
-	if(index >= cells) {
-		index = 0;
-		base += m_rev_time;
+	bool const neutral = is_neutral(m_cache_entry);
+	int span = 0;
+	do {
+		index ++;
+		span ++;
+		if(index >= cells) {
+			index = 0;
+			base += m_rev_time;
+		}
+	} while(neutral && span < cells && is_neutral(buf[index]));
+
+	if(neutral && span >= cells) {
+		// Nothing but neutral surface, there is no zone boundary at all
+		m_cache_index = 0;
+		m_cache_entry = floppy_image::MG_N;
+		m_cache_start_time = attotime::zero;
+		m_cache_end_time = attotime::never;
+		return;
 	}
 
 	m_cache_end_time = position_to_time(base, buf[index] & floppy_image::TIME_MASK);
@@ -1158,6 +1209,7 @@ void floppy_image_device::cache_clear()
 	m_cache_start_time = m_cache_end_time = m_cache_weak_start = attotime::zero;
 	m_cache_index = 0;
 	m_cache_entry = 0;
+	m_cache_weak_id = 0;
 	m_cache_weak = false;
 }
 
@@ -1191,6 +1243,18 @@ void floppy_image_device::cache_fill(const attotime &when)
 		index = int(it - buf.begin()) - 1;
 	}
 
+	// If in the middle of a neutral run, go back to its first entry
+	if(is_neutral(buf[index])) {
+		for(uint32_t step = 1; step < cells && is_neutral(buf[index ? index - 1 : cells - 1]); step++) {
+			if(index) {
+				index--;
+			} else {
+				index = cells - 1;
+				base -= m_rev_time;
+			}
+		}
+	}
+
 	for(;;) {
 		cache_fill_index(buf, index, base);
 		if(m_cache_end_time > when) {
@@ -1202,8 +1266,9 @@ void floppy_image_device::cache_fill(const attotime &when)
 
 void floppy_image_device::cache_weakness_setup()
 {
-	u32 type = m_cache_entry & floppy_image::MG_MASK;
-	if(type == floppy_image::MG_N || type == floppy_image::MG_D) {
+	m_cache_weak_id = m_cache_entry & floppy_image::TIME_MASK;
+
+	if(is_neutral(m_cache_entry)) {
 		m_cache_weak = true;
 		m_cache_weak_start = m_cache_start_time;
 		return;
@@ -1214,7 +1279,7 @@ void floppy_image_device::cache_weakness_setup()
 		m_cache_weak_start = attotime::never;
 		return;
 	}
-	m_cache_weak_start = m_cache_start_time + attotime::from_usec(16);
+	m_cache_weak_start = m_cache_start_time + m_amplifier_freakout_delay;
 }
 
 attotime floppy_image_device::get_next_transition(const attotime &from_when)
@@ -1222,25 +1287,28 @@ attotime floppy_image_device::get_next_transition(const attotime &from_when)
 	if(!m_image || m_mon || m_media_changing)
 		return attotime::never;
 
-	if(from_when < m_cache_start_time || m_cache_start_time.is_zero() || (!m_cache_end_time.is_never() && from_when >= m_cache_end_time))
+	if(from_when < m_cache_start_time || (!m_cache_end_time.is_never() && from_when >= m_cache_end_time))
 		cache_fill(from_when);
 
 	if(!m_cache_weak)
 		return m_cache_end_time;
 
-	// Put a flux transition in the middle of a 4us interval with a 50% probability
-	uint64_t interval_index = (from_when < m_cache_weak_start) ? 0 : (from_when - m_cache_weak_start).as_ticks(250000);
-	attotime weak_time = m_cache_weak_start + attotime::from_ticks(interval_index*2+1, 500000);
-	for(;;) {
-		if(weak_time >= m_cache_end_time)
+	return weak_transition(from_when);
+}
+
+attotime floppy_image_device::weak_transition(const attotime &from_when) const
+{
+	u32 const key = hash32(hash32(m_revolution_count ^ 0x4242) + m_cache_weak_id);
+	u64 slot = from_when > m_cache_weak_start
+		? (from_when - m_cache_weak_start).as_ticks(1000000) / (WEAK_SLOT_NS / 1000)
+		: 0;
+	for(;; slot++) {
+		u32 const h = hash32(key + u32(slot) * 0x9e3779b9U);
+		attotime const trigger = m_cache_weak_start + attotime::from_nsec(s64(slot) * WEAK_SLOT_NS + h % WEAK_SPREAD_NS);
+		if(trigger >= m_cache_end_time)
 			return m_cache_end_time;
-		if(weak_time > from_when) {
-			u32 test = hash32(hash32(hash32(hash32(m_revolution_count) ^ 0x4242) + m_cache_index) + interval_index);
-			if(test & 1)
-				return weak_time;
-		}
-		weak_time += attotime::from_usec(4);
-		interval_index ++;
+		if(trigger > from_when)
+			return trigger;
 	}
 }
 
@@ -1813,6 +1881,94 @@ void floppy_525_vtech::setup_characteristics()
 	m_tracks = 40;
 	m_sides = 1;
 	set_rpm(85);
+
+	add_variant(floppy_image::SSSD);
+}
+
+//-------------------------------------------------
+//  5.25" single density, Apple edition
+//-------------------------------------------------
+
+floppy_525_apple::floppy_525_apple(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock) :
+	floppy_image_device(mconfig, FLOPPY_525_APPLE, tag, owner, clock)
+{
+	// Four empty 4us cells make the MC3470 noisy from the second one on
+	m_amplifier_freakout_time = attotime::from_usec(18);
+	m_amplifier_freakout_delay = attotime::from_usec(8);
+}
+
+void floppy_525_apple::setup_characteristics()
+{
+	m_form_factor = floppy_image::FF_525;
+	m_tracks = 42;
+	m_sides = 2;
+	set_rpm(300);
+
+	add_variant(floppy_image::SSSD);
+}
+
+attotime floppy_525_apple::weak_transition(const attotime &from_when) const
+{
+	// One possible pulse per cell, but not in the 6us before a flux change.
+	// MC3470 spurious pulses typically come in pairs.  A short gap that follows
+	// data is where a capture froze a noisy zone, so make it noisy from the start.
+	bool boost = !is_neutral(m_cache_entry) && !m_cache_end_time.is_never() && m_cache_end_time - m_cache_start_time < attotime::from_usec(26);
+	if(boost)
+	{
+		const std::vector<uint32_t> &buf = m_image->get_buffer(m_cyl, m_ss, m_subcyl);
+		u32 const prev = buf[(m_cache_index ? m_cache_index : buf.size()) - 1] & floppy_image::TIME_MASK;
+		boost = position_to_time(attotime::zero, (m_cache_weak_id + 200000000 - prev) % 200000000) < m_amplifier_freakout_time;
+	}
+
+	u32 const key = hash32(hash32(m_revolution_count ^ 0x1e8c) + m_cache_weak_id);
+	auto const burst = [this, key, boost] (u64 slot)
+	{
+		u32 const h = hash32(key + u32(slot) * 0x9e3779b9U);
+		if((h & 0xffff) >= ((boost && !slot) ? APPLE_WEAK_FIRST : APPLE_WEAK_BURST))
+		{
+			return 0;
+		}
+		return BIT(h, 16, 3) ? 2 : 1;
+	};
+
+	u64 slot = from_when > m_cache_weak_start
+		? (from_when - m_cache_weak_start).as_ticks(250000)
+		: 0;
+	for(;; slot++)
+	{
+		attotime const trigger = m_cache_weak_start + attotime::from_usec(4 * slot);
+		if(!m_cache_end_time.is_never() && trigger + attotime::from_usec(6) > m_cache_end_time)
+		{
+			return m_cache_end_time;
+		}
+
+		if(trigger > from_when && (burst(slot) || (slot && burst(slot - 1) == 2)))
+		{
+			return trigger;
+		}
+	}
+}
+
+//-------------------------------------------------
+//  5.25" single-sided single density, Compucolor edition
+//-------------------------------------------------
+
+floppy_525_compucolor::floppy_525_compucolor(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock) :
+	floppy_image_device(mconfig, FLOPPY_525_COMPUCOLOR, tag, owner, clock)
+{
+	m_amplifier_freakout_time = attotime::never;
+}
+
+floppy_525_compucolor::~floppy_525_compucolor()
+{
+}
+
+void floppy_525_compucolor::setup_characteristics()
+{
+	m_form_factor = floppy_image::FF_525;
+	m_tracks = 42;
+	m_sides = 1;
+	set_rpm(300);
 
 	add_variant(floppy_image::SSSD);
 }
@@ -2626,6 +2782,7 @@ void mac_floppy_device::device_start()
 	floppy_image_device::device_start();
 	save_item(NAME(m_reg));
 	save_item(NAME(m_strb));
+	save_item(NAME(m_mfm));
 }
 
 void mac_floppy_device::device_reset()

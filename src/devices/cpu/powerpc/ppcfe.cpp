@@ -465,7 +465,7 @@ bool ppc_device::frontend::describe(opcode_desc &desc, const opcode_desc *prev, 
 
 			for (regnum = G_RD(op); regnum < 32; regnum++)
 			{
-				if (regnum != G_RA(op) || ((m_ppc.m_cap & PPCCAP_4XX) && regnum == 31))
+				if (regnum != G_RA(op) || (regnum == 0 && m_ppc.m_flavor == PPC_MODEL_601) || ((m_ppc.m_cap & PPCCAP_4XX) && regnum == 31))
 					desc.set_gpr_modified(regnum);
 			}
 			desc.set_reads_memory();
@@ -1514,9 +1514,8 @@ bool ppc_device::frontend::describe_3b(uint32_t op, opcode_desc &desc, const opc
 			desc.set_fpscr_modified(4);
 			return true;
 
-		case 0x16:  // FSQRTSx
 		case 0x18:  // FRESx
-			if (is_601_class())     // 601 implements neither fsqrts nor fres -> illegal
+			if (is_601_class())     // 601 has no fres -> illegal
 				return false;
 			desc.set_fpr_used(G_RB(op));
 			desc.set_fpr_modified(G_RD(op));
@@ -1596,9 +1595,8 @@ bool ppc_device::frontend::describe_3f(uint32_t op, opcode_desc &desc, const opc
 				desc.set_fpscr_modified(4);
 				return true;
 
-			case 0x16:  // FSQRTx
 			case 0x1a:  // FSQRTEx
-				if (is_601_class())     // 601 implements neither fsqrt nor frsqrte -> illegal
+				if (is_601_class())     // 601 has no frsqrte -> illegal
 					return false;
 				desc.set_fpr_used(G_RB(op));
 				desc.set_fpr_modified(G_RD(op));
