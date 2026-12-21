@@ -75,12 +75,16 @@ protected:
 	uint8_t m_anz_cycle = 0;
 	int8_t m_anz_prevpos = -1;
 	uint8_t m_seg[4][8]{};
+	uint16_t m_payout_latch = 0;
+	uint64_t m_payout_eject_ms[4]{};
+	uint8_t m_payout_sensors = 0;
 	uint8_t m_button_shift = 0;
 	uint8_t m_button2_shift = 0;
 
 	virtual uint16_t mux_r();
 	virtual void mux_w(uint8_t data);
-	virtual void payout_w(bool enable) { }
+	void payout_w(bool enable);
+	virtual void load_inputs() { }
 	virtual void display_w(unsigned position);
 	virtual void buttons_w(unsigned row);
 	static uint8_t seg_remap(int field, uint8_t data);
@@ -112,7 +116,7 @@ protected:
 	virtual void machine_reset() override ATTR_COLD;
 	virtual uint16_t mux_r() override;
 	virtual void mux_w(uint8_t data) override;
-	virtual void payout_w(bool enable) override;
+	virtual void load_inputs() override;
 	virtual void display_w(unsigned position) override;
 	virtual void buttons_w(unsigned row) override { } // Keys load on the falling edge of EN1MA.
 
@@ -122,9 +126,6 @@ private:
 	output_finder<12> m_alpha;
 	output_finder<5, 4> m_numeric;
 	u8 m_allfred_scan[2][32]{};
-	uint16_t m_payout_latch = 0;
-	uint64_t m_payout_eject_ms[4]{};
-	uint8_t m_payout_sensors = 0;
 	uint8_t m_coin_sensors = 0;
 
 	void update_allfred_display();
@@ -133,7 +134,6 @@ private:
 uint16_t allfred_state::mux_r()
 {
 	uint16_t data = stellafr_state::mux_r() | (m_soundboard->data_r() << 8);
-	data |= BIT(m_payout_sensors, 0) << board::U10_OUTLI;
 	data |= BIT(m_coin_sensors, 0) << board::U10_OUTEMP;
 	return data;
 }
@@ -141,6 +141,7 @@ uint16_t allfred_state::mux_r()
 uint16_t stellafr_state::mux_r()
 {
 	uint16_t data = 0;
+	data |= BIT(m_payout_sensors, 0) << board::U10_OUTLI;
 	data |= BIT(m_button_shift, 0) << board::U10_OUTT;
 	data |= BIT(m_button2_shift, 0) << board::U10_OUTT2;
 	return data;
@@ -184,7 +185,7 @@ void stellafr_state::buttons_w(unsigned row)
 	m_button_shift = m_tasten[row].read_safe(0);
 }
 
-void allfred_state::payout_w(bool enable)
+void stellafr_state::payout_w(bool enable)
 {
 	if (enable)
 	{
@@ -202,7 +203,8 @@ void allfred_state::payout_w(bool enable)
 	{
 		// OUTLI reports tube levels in columns 0-3, or the exit
 		// photocells when ME bit 8 selects the exit check.
-		m_payout_sensors = 0x30;
+		// Disc 4000 checks OUTLI bit 6 during the Auszahleinheit test.
+		m_payout_sensors = 0x70;
 		if (BIT(m_payout_latch, 8))
 		{
 			u64 const now = machine().time().as_ticks(1000) + 1;
@@ -217,11 +219,16 @@ void allfred_state::payout_w(bool enable)
 		}
 		else
 			m_payout_sensors |= 0x0f; // cabinet with stocked tubes
-		m_coin_sensors = m_coin_validator->read();
-		u16 const keys = m_tasten[BIT(~m_mux1, 12, 3)].read_safe(0xffff);
-		m_button_shift = u8(keys);
-		m_button2_shift = keys >> 8;
+		load_inputs();
 	}
+}
+
+void allfred_state::load_inputs()
+{
+	m_coin_sensors = m_coin_validator->read();
+	u16 const keys = m_tasten[BIT(~m_mux1, 12, 3)].read_safe(0xffff);
+	m_button_shift = u8(keys);
+	m_button2_shift = keys >> 8;
 }
 
 uint8_t stellafr_state::seg_remap(int field, uint8_t data)
@@ -318,12 +325,12 @@ void allfred_state::update_allfred_display()
 void allfred_state::mux_w(uint8_t data)
 {
 	stellafr_state::mux_w(data);
-	m_payout_sensors >>= 1;
 	m_coin_sensors >>= 1;
 }
 
 void stellafr_state::mux_w(uint8_t data)
 {
+	m_payout_sensors >>= 1;
 	m_button_shift >>= 1;
 	m_button2_shift >>= 1;
 	// anz goes into one 74hc4094
@@ -360,6 +367,9 @@ void stellafr_state::machine_start()
 	save_item(NAME(m_anz_cycle));
 	save_item(NAME(m_anz_prevpos));
 	save_item(NAME(m_seg));
+	save_item(NAME(m_payout_sensors));
+	save_item(NAME(m_payout_latch));
+	save_item(NAME(m_payout_eject_ms));
 	save_item(NAME(m_button_shift));
 	save_item(NAME(m_button2_shift));
 }
@@ -376,6 +386,9 @@ void stellafr_state::machine_reset()
 	m_anz_bank = 0;
 	m_anz_cycle = 0;
 	m_anz_prevpos = -1;
+	m_payout_sensors = 0;
+	m_payout_latch = 0;
+	std::fill(std::begin(m_payout_eject_ms), std::end(m_payout_eject_ms), 0);
 	m_button_shift = 0;
 	m_button2_shift = 0;
 	for (auto &row : m_seg)
@@ -386,18 +399,12 @@ void allfred_state::machine_start()
 {
 	stellafr_state::machine_start();
 	save_item(NAME(m_allfred_scan));
-	save_item(NAME(m_payout_sensors));
-	save_item(NAME(m_payout_latch));
-	save_item(NAME(m_payout_eject_ms));
 	save_item(NAME(m_coin_sensors));
 }
 
 void allfred_state::machine_reset()
 {
 	stellafr_state::machine_reset();
-	m_payout_sensors = 0;
-	m_payout_latch = 0;
-	std::fill(std::begin(m_payout_eject_ms), std::end(m_payout_eject_ms), 0);
 	m_coin_sensors = 0;
 	for (auto &row : m_allfred_scan)
 		std::ranges::fill(row, 0);

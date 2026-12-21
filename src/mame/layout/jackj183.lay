@@ -7,7 +7,34 @@
  <element name="title"><text string="MERKUR JACKPOT"><color red="1" green="0.72" blue="0.1" /></text></element>
  <element name="digit" defstate="0"><led7seg><color red="1" green="0.25" blue="0.1" /></led7seg></element>
  <element name="lamp" defstate="0"><disk state="0"><color red="0.3" green="0.3" blue="0.28" /></disk><disk state="1"><color red="1" green="0.9" blue="0.55" /></disk></element>
- <element name="reel"><rect><color red="0.03" green="0.04" blue="0.03" /></rect><text string="SUN  /  LADYBUG  /  CLOVER"><color red="0.8" green="0.75" blue="0.4" /></text></element>
+ <!-- Numbered stops until the physical symbol strips are documented. -->
+ <element name="reel">
+  <rect><bounds x="0" y="0" width="15" height="240" /><color red="0.03" green="0.04" blue="0.03" /></rect>
+  <text string="0"><bounds x="1" y="1" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="1"><bounds x="1" y="11" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="2"><bounds x="1" y="21" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="3"><bounds x="1" y="31" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="4"><bounds x="1" y="41" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="5"><bounds x="1" y="51" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="6"><bounds x="1" y="61" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="7"><bounds x="1" y="71" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="8"><bounds x="1" y="81" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="9"><bounds x="1" y="91" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="10"><bounds x="1" y="101" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="11"><bounds x="1" y="111" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="12"><bounds x="1" y="121" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="13"><bounds x="1" y="131" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="14"><bounds x="1" y="141" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="15"><bounds x="1" y="151" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="16"><bounds x="1" y="161" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="17"><bounds x="1" y="171" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="18"><bounds x="1" y="181" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="19"><bounds x="1" y="191" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="20"><bounds x="1" y="201" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="21"><bounds x="1" y="211" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="22"><bounds x="1" y="221" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+  <text string="23"><bounds x="1" y="231" width="13" height="8" /><color red="1" green="0.85" blue="0.45" /></text>
+ </element>
  <view name="Jackpot panel (provisional outputs)">
   <bounds x="0" y="0" width="300" height="100" />
   <element ref="panel"><bounds x="0" y="0" width="300" height="100" /></element>
@@ -18,9 +45,13 @@
    <element name="anzdigit~n~_0" ref="digit"><bounds x="~x~" y="51" width="18" height="24" /></element>
   </repeat>
   <element ref="black"><bounds x="223" y="45" width="53" height="37" /></element>
-  <!-- Static placeholders: the driver does not yet expose reel positions. -->
-  <repeat count="3"><param name="x" start="225" increment="17" />
-   <element ref="reel"><bounds x="~x~" y="48" width="15" height="31" /></element>
+  <repeat count="3">
+   <param name="n" start="1" increment="1" />
+   <param name="x" start="225" increment="17" />
+   <element ref="reel">
+    <bounds x="~x~" y="48" width="15" height="31" />
+    <yscroll name="steuereinheit:maschine:reel192:reel~n~:scroll" size="0.125" wrap="yes" min="2731" max="68266" />
+   </element>
   </repeat>
   <element name="lamp0_0" ref="lamp"><bounds x="15.0" y="3.0" width="5" height="5" /></element>
   <element name="lamp0_1" ref="lamp"><bounds x="30.8" y="3.0" width="5" height="5" /></element>
