@@ -73,7 +73,7 @@ public:
 
 	void gse3(machine_config &config);
 
-	DECLARE_INPUT_CHANGED_MEMBER(door_changed);
+	DECLARE_INPUT_CHANGED_MEMBER(coin_unit_changed);
 
 protected:
 	virtual void machine_start() override ATTR_COLD;
@@ -102,6 +102,7 @@ private:
 	u8 m_running = 0;
 	u16 m_smp_reply = 0;
 
+	u8 m_pending_coins = 0;
 	u8 m_coin_command = 0;
 	u8 m_coin_count = 0;
 	u8 m_coin_index = 0;
@@ -128,6 +129,7 @@ void gse3_state::machine_start()
 	save_item(NAME(m_address_shift));
 	save_item(NAME(m_output_shift));
 	save_item(NAME(m_input_shift));
+	save_item(NAME(m_pending_coins));
 	save_item(NAME(m_coin_command));
 	save_item(NAME(m_coin_count));
 	save_item(NAME(m_coin_index));
@@ -150,6 +152,7 @@ void gse3_state::machine_reset()
 	m_address_shift = 0;
 	std::fill(std::begin(m_output_shift), std::end(m_output_shift), 0);
 	m_input_shift = 0xffffff;
+	m_pending_coins = 0;
 	m_coin_command = m_coin_count = m_coin_index = 0;
 	m_coin_reply = 0;
 	m_coin_start = 0;
@@ -175,8 +178,16 @@ u8 gse3_state::status_r()
 	return (serial << 7) | (m_oki->busy_r() << 5) | 0x5f;
 }
 
-INPUT_CHANGED_MEMBER(gse3_state::door_changed)
+INPUT_CHANGED_MEMBER(gse3_state::coin_unit_changed)
 {
+	if (param)
+	{
+		if (!newval || !m_coin_enabled)
+			return;
+
+		m_pending_coins |= param;
+	}
+
 	// INT1 requests a fresh coin unit status poll. The handler at 1F5A
 	// acknowledges the interrupt on port 86 before scheduling the poll.
 	if (m_coin_online)
@@ -191,7 +202,7 @@ void gse3_state::sound_w(u8 data)
 }
 
 // Partial coin unit protocol. The host writes once per bit period, even
-// for consecutive identical bits. Timing and actual coin handling are TODO.
+// for consecutive identical bits. Timing is approximate.
 void gse3_state::coin_w(u8 data)
 {
 	if (m_bus_address == 0xf)
@@ -240,7 +251,16 @@ void gse3_state::coin_w(u8 data)
 				if (m_coin_command == 0x02)
 					value |= 0x17; // minimum coin unit revision for CCS on Crown 7A
 				else if (m_coin_command == 0x40)
-					value |= ioport("DOOR")->read();
+					value |= ioport("DOOR")->read() | (m_pending_coins ? 0x10 : 0);
+				else if (m_coin_command == 0x60 && m_pending_coins)
+				{
+					// Crown 7A decodes bits 6-3 as a coin channel (table at 5EB1).
+					u8 const channel = 2 * std::countr_zero(m_pending_coins) + 1;
+					m_pending_coins &= m_pending_coins - 1;
+					value = (channel << 3) | 1; // one coin
+					if (!m_pending_coins)
+						value |= 0x80;
+				}
 				else if (m_coin_command == 0x41 && m_coin_index == 1)
 					value = m_coin_enabled ? 0x50 : 0x40;
 				else if ((m_coin_command == 0x50 && m_coin_index < 5) ||
@@ -415,8 +435,14 @@ static INPUT_PORTS_START( gse3 )
 	PORT_DIPSETTING(   0x00, "DM")
 	PORT_BIT(0xfe, IP_ACTIVE_LOW, IPT_UNUSED) //unlabeled
 
+	PORT_START("COIN")
+	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_COIN1) PORT_NAME("Coin 1 (10 Cent / 10 Pf)") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0x01)
+	PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_COIN2) PORT_NAME("Coin 2 (50 Cent / 50 Pf)") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0x02)
+	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_COIN3) PORT_NAME("Coin 3 (1 Euro / 1 DM)") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0x04)
+	PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_COIN4) PORT_NAME("Coin 4 (2 Euro / 2 DM)") PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0x08)
+
 	PORT_START("DOOR")
-	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_DOOR) PORT_CODE(KEYCODE_O) PORT_NAME("Front Door") PORT_TOGGLE PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::door_changed), 0)
+	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_DOOR) PORT_CODE(KEYCODE_O) PORT_NAME("Front Door") PORT_TOGGLE PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0)
 
 	PORT_START("IFC_KEYS")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_CODE(KEYCODE_4_PAD) PORT_NAME("IFC T4 - Previous")
