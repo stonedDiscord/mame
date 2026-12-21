@@ -31,7 +31,7 @@ Service display with 5 digits and 4 buttons, it takes in the serial data from th
 displays the information and carries it on.
 
 TODO:
-- Identify cabinet inputs and the remaining serial bus peripherals.
+- Identify remaining cabinet inputs and the remaining serial bus peripherals.
 - Complete the coin unit and reel controller protocols and timing.
 - Verify the sound clock and remaining sound control lines.
 - Reel motors, payout hardware and cabinet lamp assignments.
@@ -369,6 +369,10 @@ void gse3_state::control_w(u8 data)
 	{
 		switch (m_bus_address)
 		{
+		case 0x4:
+			// Crown 7A reads the active-low cabinet buttons into EB40 (table at C04D).
+			m_input_shift = (ioport("BUTTONS")->read() << 16) | 0xffff;
+			break;
 		case 0x9:
 			// IFC identification nibble, buttons and active-low DIP switches.
 			// The serial return line is inverted by the host.
@@ -454,6 +458,14 @@ static INPUT_PORTS_START( gse3 )
 
 	PORT_START("DOOR")
 	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_DOOR) PORT_CODE(KEYCODE_O) PORT_NAME("Front Door") PORT_TOGGLE PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0)
+
+	PORT_START("BUTTONS")
+	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_CODE(KEYCODE_V) PORT_NAME("Risk Right")
+	PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_BUTTON4) PORT_CODE(KEYCODE_C) PORT_NAME("Stop Centre / Right")
+	PORT_BIT(0x10, IP_ACTIVE_HIGH, IPT_BUTTON3) PORT_CODE(KEYCODE_X) PORT_NAME("Repeat")
+	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_START1)
+	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_BUTTON1) PORT_CODE(KEYCODE_Z) PORT_NAME("Risk Left")
+	PORT_BIT(0x83, IP_ACTIVE_HIGH, IPT_UNUSED)
 
 	PORT_START("IFC_KEYS")
 	PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_OTHER) PORT_CODE(KEYCODE_4_PAD) PORT_NAME("IFC T4 - Previous")

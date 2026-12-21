@@ -114,13 +114,13 @@ license:CC0-1.0
 		<element name="lamp06" ref="lamp"> <!-- 50 Sonderpsiele -->
 			<bounds x="280" y="505" width="60" height="55" />
 		</element>
-		<element name="lamp05" ref="lamp"> <!-- 12 Sonderspiele -->
+		<element ref="lamp"> <!-- 12 Sonderspiele -->
 			<bounds x="220" y="505" width="60" height="55" />
 		</element>
-		<element name="lamp04" ref="lamp"> <!-- 20 Sonderspiele -->
+		<element ref="lamp"> <!-- 20 Sonderspiele -->
 			<bounds x="160" y="505" width="60" height="55" />
 		</element>
-		<element name="lamp03" ref="lamp"> <!-- 5 Sonderspiele -->
+		<element ref="lamp"> <!-- 5 Sonderspiele -->
 			<bounds x="100" y="505" width="60" height="55" />
 		</element>
 
@@ -141,10 +141,10 @@ license:CC0-1.0
 		</element>
 
 		<!-- Risiko rechts -->
-		<element name="lamp02" ref="lamp"> <!-- 2 fach -->
+		<element ref="lamp"> <!-- 2 fach -->
 			<bounds x="420" y="170" width="50" height="60" />
 		</element>
-		<element name="lamp01" ref="lamp"> <!-- 50 -->
+		<element ref="lamp"> <!-- 50 -->
 			<bounds x="420" y="250" width="50" height="30" />
 		</element>
 		<element name="lamp00" ref="lamp"> <!-- 24 -->
@@ -240,19 +240,19 @@ license:CC0-1.0
 		</element>
 
 		<!-- Buttons -->
-		<element name="lamp53" ref="button_yellow"> <!-- Risiko links -->
+		<element name="lamp01" inputtag="BUTTONS" inputmask="0x40" ref="button_yellow"> <!-- Risiko links -->
 			<bounds x="20" y="625" width="40" height="40" />
 		</element>
-		<element name="lamp54" ref="button_red"> <!-- Start -->
+		<element name="lamp02" inputtag="BUTTONS" inputmask="0x20" ref="button_red"> <!-- Start -->
 			<bounds x="150" y="625" width="40" height="40" />
 		</element>
-		<element name="lamp55" ref="button_red"> <!-- Ausspielung wiederholen -->
+		<element name="lamp03" inputtag="BUTTONS" inputmask="0x10" ref="button_red"> <!-- Ausspielung wiederholen -->
 			<bounds x="240" y="625" width="40" height="40" />
 		</element>
-		<element name="lamp56" ref="button_red"> <!-- Stop rechts+mitte  -->
+		<element name="lamp04" inputtag="BUTTONS" inputmask="0x08" ref="button_red"> <!-- Stop rechts+mitte  -->
 			<bounds x="330" y="625" width="40" height="40" />
 		</element>
-		<element name="lamp57" ref="button_yellow"> <!-- Risiko rechts -->
+		<element name="lamp05" inputtag="BUTTONS" inputmask="0x04" ref="button_yellow"> <!-- Risiko rechts -->
 			<bounds x="420" y="625" width="40" height="40" />
 		</element>
 	</view>
