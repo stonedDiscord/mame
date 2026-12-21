@@ -69,6 +69,7 @@ private:
 DECLARE_DEVICE_TYPE(ADP_BUS, adp_bus_device)
 
 void adp_bus_devices(device_slot_interface &device);
+void adp_maschine_devices(device_slot_interface &device);
 void adp_muenzeinheit_devices(device_slot_interface &device);
 
 #endif // MAME_BUS_ADP_BUS_H

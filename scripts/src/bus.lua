@@ -584,6 +584,7 @@ if BUSES["ADP_BUS"] then
 	files {
 		MAME_DIR .. "src/devices/bus/adp/bus.cpp",
 		MAME_DIR .. "src/devices/bus/adp/bus.h",
+		MAME_DIR .. "src/devices/bus/adp/maschine.cpp",
 		MAME_DIR .. "src/devices/bus/adp/muenzeinheit.cpp",
 		MAME_DIR .. "src/devices/bus/adp/servicet.cpp",
 		MAME_DIR .. "src/devices/bus/adp/servicet.h",

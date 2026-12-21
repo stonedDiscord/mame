@@ -44,7 +44,8 @@ public:
 		m_door(*this, "DOOR")
 	{ }
 
-	void disc4000(machine_config &config) ATTR_COLD;
+	void sus_160(machine_config &config) ATTR_COLD;
+	void sus_192(machine_config &config) ATTR_COLD;
 	void sunny(machine_config &config) ATTR_COLD;
 	void sus_tk(machine_config &config) ATTR_COLD;
 	void sus_common(machine_config &config, adp_sus_device &sus) ATTR_COLD;
@@ -53,8 +54,6 @@ public:
 protected:
 	virtual void machine_start() override ATTR_COLD;
 	virtual void machine_reset() override ATTR_COLD;
-
-	static constexpr unsigned DISC_STEPS = 48;
 
 	required_device<adp_steuereinheit_device> m_steuereinheit;
 	output_finder<8, 4> m_anzdigit;
@@ -65,8 +64,6 @@ protected:
 	optional_ioport_array<8> m_tasten;
 	required_ioport m_door;
 
-	uint8_t m_ma1;
-	uint8_t m_ma2;
 	uint16_t m_me;
 	uint8_t m_data3;
 	uint8_t m_anz1;
@@ -78,16 +75,12 @@ protected:
 	uint8_t m_anz_cycle = 0;
 	int8_t m_anz_prevpos = -1;
 	uint8_t m_seg[4][8]{};
-	bool m_disc_drive = false;
 	uint8_t m_button_shift = 0;
 	uint8_t m_button2_shift = 0;
-	uint8_t m_disc_position[3]{ 8, 24, 40 };
-	uint8_t m_disc_phase[3]{};
-	uint8_t m_disc_sensors = 0;
 
 	virtual uint16_t mux_r();
 	virtual void mux_w(uint8_t data);
-	virtual void disc_strobe_w(bool enable);
+	virtual void payout_w(bool enable) { }
 	virtual void display_w(unsigned position);
 	virtual void buttons_w(unsigned row);
 	static uint8_t seg_remap(int field, uint8_t data);
@@ -119,7 +112,7 @@ protected:
 	virtual void machine_reset() override ATTR_COLD;
 	virtual uint16_t mux_r() override;
 	virtual void mux_w(uint8_t data) override;
-	virtual void disc_strobe_w(bool enable) override;
+	virtual void payout_w(bool enable) override;
 	virtual void display_w(unsigned position) override;
 	virtual void buttons_w(unsigned row) override { } // Keys load on the falling edge of EN1MA.
 
@@ -148,7 +141,6 @@ uint16_t allfred_state::mux_r()
 uint16_t stellafr_state::mux_r()
 {
 	uint16_t data = 0;
-	data |= BIT(m_disc_sensors, 0) << board::U10_OUTMA;
 	data |= BIT(m_button_shift, 0) << board::U10_OUTT;
 	data |= BIT(m_button2_shift, 0) << board::U10_OUTT2;
 	return data;
@@ -167,8 +159,8 @@ void stellafr_state::mux_strobe_w(uint8_t data)
 	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
 	bool enmux2 = BIT(data, board::U5_ENMUX2); //enable lamps/buttons
 
-	if (m_disc_drive && BIT(data ^ m_strobe, board::U5_EN1MA))
-		disc_strobe_w(BIT(data, board::U5_EN1MA));
+	if (BIT(data ^ m_strobe, board::U5_EN1MA))
+		payout_w(BIT(data, board::U5_EN1MA));
 
 	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
 		m_anz_bank = 0;
@@ -187,41 +179,13 @@ void stellafr_state::mux_strobe_w(uint8_t data)
 	m_strobe = data;
 }
 
-void stellafr_state::disc_strobe_w(bool enable)
-{
-	if (enable)
-	{
-		// 1MA carries two phase bits per motor, starting at the low end.
-		static constexpr uint8_t phase_number[] = { 0, 1, 3, 2 };
-		for (unsigned disc = 0; disc < 3; ++disc)
-		{
-			uint8_t const phase = phase_number[BIT(m_ma1, 2 * disc, 2)];
-			unsigned const delta = (phase + 4 - m_disc_phase[disc]) & 3;
-			if (delta == 3)
-				m_disc_position[disc] = (m_disc_position[disc] + 1) % DISC_STEPS;
-			else if (delta == 1)
-				m_disc_position[disc] = (m_disc_position[disc] + DISC_STEPS - 1) % DISC_STEPS;
-			m_disc_phase[disc] = phase;
-		}
-	}
-	else
-	{
-		// Sample the optical index once per scan, then shift it out on OUTMA.
-		m_disc_sensors = 0;
-		for (unsigned disc = 0; disc < 3; ++disc)
-			if (m_disc_position[disc] < DISC_STEPS - 4)
-				m_disc_sensors |= 1 << disc;
-	}
-}
-
 void stellafr_state::buttons_w(unsigned row)
 {
 	m_button_shift = m_tasten[row].read_safe(0);
 }
 
-void allfred_state::disc_strobe_w(bool enable)
+void allfred_state::payout_w(bool enable)
 {
-	stellafr_state::disc_strobe_w(enable);
 	if (enable)
 	{
 		// ME bit 9 supplies power to the ejectors selected by bits 3-0.
@@ -360,13 +324,10 @@ void allfred_state::mux_w(uint8_t data)
 
 void stellafr_state::mux_w(uint8_t data)
 {
-	m_disc_sensors >>= 1;
 	m_button_shift >>= 1;
 	m_button2_shift >>= 1;
 	// anz goes into one 74hc4094
 	// mux has 2 chained for lamp cols 0 - 11, 3 bits for lz encoded and EnSDAp
-	m_ma1   = (m_ma1   << 1) | BIT(data, board::U1_1MA);
-	m_ma2   = (m_ma2   << 1) | BIT(data, board::U1_2MA);
 	m_me    = (m_me    << 1) | BIT(data, board::U1_ME);
 	m_data3 = (m_data3 << 1) | BIT(data, board::U1_D3OUT);
 	m_anz1  = (m_anz1  << 1) | BIT(data, board::U1_ANZ1);
@@ -388,8 +349,6 @@ void stellafr_state::controller_output_w(offs_t, u16 data, u16 mem_mask)
 
 void stellafr_state::machine_start()
 {
-	save_item(NAME(m_ma1));
-	save_item(NAME(m_ma2));
 	save_item(NAME(m_me));
 	save_item(NAME(m_data3));
 	save_item(NAME(m_anz1));
@@ -401,17 +360,12 @@ void stellafr_state::machine_start()
 	save_item(NAME(m_anz_cycle));
 	save_item(NAME(m_anz_prevpos));
 	save_item(NAME(m_seg));
-	save_item(NAME(m_disc_position));
-	save_item(NAME(m_disc_phase));
-	save_item(NAME(m_disc_sensors));
 	save_item(NAME(m_button_shift));
 	save_item(NAME(m_button2_shift));
 }
 
 void stellafr_state::machine_reset()
 {
-	m_ma1 = 0;
-	m_ma2 = 0;
 	m_me = 0;
 	m_data3 = 0;
 	m_anz1 = 0;
@@ -422,7 +376,6 @@ void stellafr_state::machine_reset()
 	m_anz_bank = 0;
 	m_anz_cycle = 0;
 	m_anz_prevpos = -1;
-	m_disc_sensors = 0;
 	m_button_shift = 0;
 	m_button2_shift = 0;
 	for (auto &row : m_seg)
@@ -515,10 +468,18 @@ void stellafr_state::sunny(machine_config &config)
 	m_steuereinheit->psg_port_a_callback().set_constant(0);
 }
 
-void stellafr_state::disc4000(machine_config &config)
+// The two-turn homing distances are 0x140 steps on Fifty Five and
+// 0x180 on Jackpot 4000, compared with 0x60 on Disc 4000.
+void stellafr_state::sus_160(machine_config &config)
 {
 	sus_tk(config);
-	m_disc_drive = true;
+	m_steuereinheit->set_maschine("reel160");
+}
+
+void stellafr_state::sus_192(machine_config &config)
+{
+	sus_tk(config);
+	m_steuereinheit->set_maschine("reel192");
 }
 
 void stellafr_state::sus_tk(machine_config &config)
@@ -536,6 +497,7 @@ void stellafr_state::sus_common(machine_config &config, adp_sus_device &sus)
 	sus.set_steuereinheit(m_steuereinheit);
 	sus.set_rom_region(":maincpu");
 	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_steuereinheit->set_maschine("disc");
 	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
 	m_steuereinheit->input_callback().set(FUNC(stellafr_state::mux_r));
 	m_steuereinheit->output_callback().set(FUNC(stellafr_state::controller_output_w));
@@ -549,7 +511,6 @@ void stellafr_state::sus_common(machine_config &config, adp_sus_device &sus)
 void allfred_state::allfred(machine_config &config)
 {
 	sus_rtc(config);
-	m_disc_drive = true;
 	m_steuereinheit->duart_input_callback().set([this]() { return 0xff ^ m_door->read(); });
 
 	ADP_SOUNDKARTE(config, m_soundboard).set_sample_region("soundkarte");
@@ -859,42 +820,42 @@ ROM_END
 
 } // anonymous namespace
 
-GAMEL(1993, actionf2, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Action (F2)",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1993, disc4000, 0,        disc4000, stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc4000 )
-GAMEL(1993, jack4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jackpot 4000",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1993, jumbo400, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jumbo 400",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1993, actionf2, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Action (F2)",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1993, disc4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc4000 )
+GAMEL(1993, jack4000, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jackpot 4000",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1993, jumbo400, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jumbo 400",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, multif2,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi (F2)",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, vulkanf2, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Vulkan (F2)",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1994, dscbonus, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc Bonus",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1994, grandhnd, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Stella", "Grand Hand",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1994, jmbojmbo, jmbojmbf, sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Jumbo Jumbo",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1994, m55f1,    0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Fifty Five (F1)",       MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_m55f1 )
-GAMEL(1994, mdouble,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Double",                MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1994, jmbojmbo, jmbojmbf, sus_192,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Jumbo Jumbo",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1994, m55f1,    0,        sus_160,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Fifty Five (F1)",       MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_m55f1 )
+GAMEL(1994, mdouble,  0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Double",                MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1994, st_vulkn, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Stella", "Vulkan",                MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1994, suprdisc, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Super Disc",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1995, multmult, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi Multi",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1995, multmult, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi Multi",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1995, dscjkpot, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc Jackpot",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1995, sunny,    0,        sunny,   sunny,   stellafr_state, empty_init, ROT0, "Mega",   "Sunny",                 MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_sunny )
 GAMEL(1995, swing,    0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Swing",                 MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1996, bigjkpot, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Big Jackpot",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1994, jmbojmbf, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Jumbo Jumbo Fun",       MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1994, jmbojmbf, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Jumbo Jumbo Fun",       MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1994, wurfelf2, wurfelf3, sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    u8"Würfel Fix (F2)",     MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1994, wurfelf3, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    u8"Würfel Fix (F3)",     MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1995, mptschf2, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Monopoly Tisch (F2)",   MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1996, discfun,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc Fun",              MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1996, multstar, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi Star",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1996, st_ohla,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Stella", "Oh La La",              MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1996, multstar, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi Star",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1996, st_ohla,  0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "Stella", "Oh La La",              MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1996, suntopw1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Sunny Top (W1)",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1996, trbsunf1, trbsunw1, sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Turbo Sunny (F1)",      MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1996, trbsunw1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Turbo Sunny (W1)",      MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1996, viva,     0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Mega",   "Viva",                  MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1997, dpplson,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Doppel-Sonne",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1997, gjubil,   0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Golden Jubilar",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1997, dpplson,  0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Doppel-Sonne",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1997, gjubil,   0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Golden Jubilar",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, jkrpoker, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Joker Poker (Merkur)",  MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1997, jumboa,   0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jumbo Action",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1997, jumboa,   0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jumbo Action",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, kometf1,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Komet (F1)",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, moneyf1,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Money (F1)",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1997, multprim, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Multi Prima",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1997, multprim, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Multi Prima",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, mystjack, 0,        sus_rtc, stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Mystery Jackpot",       MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, ndiscow1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Nova",   "Disco (W1)",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1997, nunran,   0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Nun Ran",               MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
@@ -902,9 +863,9 @@ GAMEL(1997, optmsw1,  0,        sus_tk,  stellafr, stellafr_state, empty_init, R
 GAMEL(1997, vlogo   , 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Logo (W1)",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, allfred,  0,        allfred, allfred, allfred_state, empty_init, ROT0, "Stella", "Allfred",                MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_allfred )
 GAMEL(1998, cstliiw1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Venus",  "Castello II (W1)",      MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1998, glksstrn, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    u8"Glücks-Stern",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1998, glksstrn, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    u8"Glücks-Stern",        MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, grnadaf1, grnadaw1, sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Granada (F1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1998, grnadaw1, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Granada (W1)",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1998, taipan,   0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Nova",   "Tai Pan Money",         MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1998, bigwinnr, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "Nova",   "Big Winner",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1998, taipan,   0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "Nova",   "Tai Pan Money",         MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL(1998, bigwinnr, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "Nova",   "Big Winner",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(2001, kleoptra, 0,        sus_rtc, stellafr, stellafr_state, empty_init, ROT0, "Stella", "Asterix und Kleopatra", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )

@@ -112,6 +112,7 @@ public:
 	auto psg_port_a_callback() { return m_psg_port_a_cb.bind(); }
 	auto serienplan_callback(unsigned slot) { return m_serienplan_cb[slot].bind(); }
 	auto irq_callback() { return m_irq_cb.bind(); }
+	void set_maschine(const char *option) ATTR_COLD;
 	void set_microtouch();
 	void set_serial_a_option(const char *option);
 	void set_psg_output(const XTAL &clock, double gain);
@@ -149,6 +150,7 @@ private:
 	required_device<ad7224_device> m_dac;
 	required_device_array<adp_bus_device, 2> m_serienplan;
 	required_device<adp_bus_device> m_servicet;
+	required_device<adp_bus_device> m_maschine;
 	required_device<adp_bus_device> m_muenzeinheit;
 	devcb_read16 m_video_read_cb;
 	devcb_write16 m_video_write_cb;

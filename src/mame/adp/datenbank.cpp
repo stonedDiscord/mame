@@ -64,9 +64,6 @@ Patent: DE10142537A1
 #include "jackj183.lh"
 #include "stellafr.lh"
 
-//#define VERBOSE 1
-#include "logmacro.h"
-
 namespace {
 
 using board = adp_steuereinheit_device;
@@ -93,6 +90,11 @@ public:
 
 	void db512(machine_config &config) ATTR_COLD;
 	void db512_sound(machine_config &config) ATTR_COLD;
+	void db512_96(machine_config &config) ATTR_COLD;
+	void db512_192(machine_config &config) ATTR_COLD;
+	void db512_sound_48(machine_config &config) ATTR_COLD;
+	void db512_sound_96(machine_config &config) ATTR_COLD;
+	void db512_sound_192(machine_config &config) ATTR_COLD;
 	void jackpot(machine_config &config) ATTR_COLD;
 	void funland(machine_config &config) ATTR_COLD;
 
@@ -117,9 +119,6 @@ private:
 	uint16_t gpt_port_r();
 	void gpt_port_w(offs_t offset, uint16_t data, uint16_t mem_mask = ~0);
 
-	uint16_t m_out_ma1 = 0;
-	uint16_t m_out_ma2 = 0;
-	uint16_t m_out_me = 0;
 	uint16_t m_out_mux1 = 0;
 	uint16_t m_out_mux2 = 0;
 
@@ -226,21 +225,8 @@ void datenbank_state::lamp_w(bool second, uint16_t data)
 
 void datenbank_state::mux2_w(uint8_t data)
 {
-	bool enme1  = BIT(data, board::U5_EN1ME);
-	bool enme2  = BIT(data, board::U5_EN2ME);
 	bool enmux1 = BIT(data, board::U5_ENMUX1); //enable lamps/buttons
 	bool enmux2 = BIT(data, board::U5_ENMUX2);
-
-	if (enme1)
-	{
-		LOG("1MA  %04x\n",m_out_ma1);
-		LOG("ME   %04x\n",m_out_me);
-	}
-
-	if (enme2)
-	{
-		LOG("2MA  %04x\n",m_out_ma2);
-	}
 
 	if (!enmux1 && BIT(m_strobe, board::U5_ENMUX1))
 		m_anz_bank = 0;
@@ -263,13 +249,7 @@ uint8_t datenbank_state::mux_r()
 
 void datenbank_state::mux_w(uint8_t data)
 {
-	// anz goes into one 74hc4094
-	// mux has 2 chained for lamp cols 0 - 11, 3 bits for lz encoded and EnSDAp
-
-	m_out_ma1   = (m_out_ma1   << 1) | BIT(data, board::U1_1MA); //double
-	m_out_ma2   = (m_out_ma2   << 1) | BIT(data, board::U1_2MA);
 	m_steuereinheit->serial_data_w(data);
-	m_out_me    = (m_out_me    << 1) | BIT(data, board::U1_ME);
 	m_out_mux1  = (m_out_mux1  << 1) | BIT(data, board::U1_MUX1);
 	m_out_mux2  = (m_out_mux2  << 1) | BIT(data, board::U1_MUX2);
 }
@@ -358,9 +338,6 @@ void datenbank_state::fc7_map(address_map &map)
 
 void datenbank_state::machine_start()
 {
-	save_item(NAME(m_out_ma1));
-	save_item(NAME(m_out_ma2));
-	save_item(NAME(m_out_me));
 	save_item(NAME(m_out_mux1));
 	save_item(NAME(m_out_mux2));
 	save_item(NAME(m_strobe));
@@ -376,9 +353,6 @@ void datenbank_state::machine_start()
 void datenbank_state::machine_reset()
 {
 	m_gpt_port = 0;
-	m_out_ma1 = 0;
-	m_out_ma2 = 0;
-	m_out_me = 0;
 	m_out_mux1 = 0;
 	m_out_mux2 = 0;
 	m_strobe = 0;
@@ -411,6 +385,7 @@ void datenbank_state::db512(machine_config &config)
 	RTC4543(config, m_rtc, 32.768_kHz_XTAL);
 
 	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_steuereinheit->set_maschine("disc");
 	m_steuereinheit->serienplan_callback(0).set(FUNC(datenbank_state::anz_strobe));
 	m_steuereinheit->irq_callback().set_inputline(m_maincpu, M68K_IRQ_2); // ?
 	m_steuereinheit->duart_output_callback().set(FUNC(datenbank_state::duart_output_w));
@@ -436,15 +411,48 @@ void datenbank_state::db512_sound(machine_config &config)
 	m_steuereinheit->duart_output_callback().append(m_soundkarte, FUNC(adp_soundkarte_device::duart_output_w));
 }
 
-void datenbank_state::jackpot(machine_config &config)
+// The homing routines count in full motor steps. Showdown adds 0xc0
+// steps for two rotations, while Jackpot J1.83 adds 0x180.
+void datenbank_state::db512_96(machine_config &config)
+{
+	db512(config);
+	m_steuereinheit->set_maschine("reel96");
+}
+
+void datenbank_state::db512_192(machine_config &config)
+{
+	db512(config);
+	m_steuereinheit->set_maschine("reel192");
+}
+
+void datenbank_state::db512_sound_48(machine_config &config)
 {
 	db512_sound(config);
+	m_steuereinheit->set_maschine("reel48");
+}
+
+void datenbank_state::db512_sound_96(machine_config &config)
+{
+	db512_sound(config);
+	m_steuereinheit->set_maschine("reel96");
+}
+
+void datenbank_state::db512_sound_192(machine_config &config)
+{
+	db512_sound(config);
+	m_steuereinheit->set_maschine("reel192");
+}
+
+void datenbank_state::jackpot(machine_config &config)
+{
+	db512_sound_192(config);
 	m_steuereinheit->serienplan_callback(0).set(FUNC(datenbank_state::jackpot_anz_strobe));
 }
 
 void datenbank_state::funland(machine_config &config)
 {
 	db512(config);
+	m_steuereinheit->set_maschine(nullptr);
 	m_steuereinheit->subdevice<adp_bus_device>("muenzeinheit")->set_default_option("nri");
 	m_steuereinheit->duart_input_callback().set([this]() { return (m_door->read() ^ 0x10) | (m_zlk_data ? 0x08 : 0x00); });
 
@@ -1883,67 +1891,67 @@ ROM_END
 
 } // anonymous namespace
 
-GAMEL( 1998, showdec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Showdown",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 1998, showdec1,  0, db512_96, db512, datenbank_state, empty_init, ROT0, "Mega",   "Showdown",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, bravoe3,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Bravo E3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, bravoh1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Bravo H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, brisant,   0, db512, db512, datenbank_state, empty_init, ROT0, "Mega",   "Brisant",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 1999, olympec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Olymp 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, bungeec2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Bungee EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, jackj183,  0, jackpot, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot C J1.83", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_jackj183 )
-GAMEL( 2000, jackpj11,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot SL. J1.1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2000, jokerec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2000, jackpj11,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Jackpot SL. J1.1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2000, jokerec2,  0, db512_96, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, saphiec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Saphir Euro EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, turboec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Turbo Sunny 12 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, turboec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-Turbo-Sunny 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2000, xe1,       0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-X E1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, 2000ec1,   0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur 2000 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, alsunac1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, alsuncc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, alsunec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Alsuna EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, annotec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Anno Tobak G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, casteec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Castell EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, eurosec2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Eurostar EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, focusec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Focus EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, garanec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Garant G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, goldccc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, goldcuc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, goldcuc4,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup C4", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, happyec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, happyh1,   0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, highlec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Highlight Winner EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, jokergc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker G C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, 2000ec1,   0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur 2000 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, alsunac1,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, alsuncc1,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Alsuna LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, alsunec1,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Alsuna EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, annotec1,  0, db512_96, db512, datenbank_state, empty_init, ROT0, "Merkur", "Anno Tobak G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, casteec1,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Castell EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, eurosec2,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Eurostar EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, focusec1,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Focus EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, garanec1,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Garant G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, goldccc1,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup LED CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, goldcuc3,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, goldcuc4,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Gold Cup C4", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, happyec1,  0, db512_sound_48, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, happyh1,   0, db512_sound_48, db512, datenbank_state, empty_init, ROT0, "Merkur", "Happy H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, highlec2,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Highlight Winner EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, jokergc1,  0, db512_96, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker G C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, jokerhe1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Joker Herz As E1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, palacec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Palace EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, playerc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, playerc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, palacec1,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Palace EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, playerc1,  0, db512_sound_96, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, playerc2,  0, db512_sound_96, db512, datenbank_state, empty_init, ROT0, "Mega", "Players Inn C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, primaec1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Prima Vera G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, rodeoec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Rodeo G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, rodeoec1,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Rodeo G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, samec2,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Sam 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, sektodc3,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sekt oder Selters C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, sgec1,     0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, sonneec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfreaks EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, sonneec2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, spaceec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Space Star EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, sgec1,     0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, sonneec1,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfreaks EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, sonneec2,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Sonnenfuerst G EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, spaceec2,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Space Star EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, superah1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Action H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, superec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Action EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, superje1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Super Jolli E1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, taifucc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun 12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, taifunc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, taifunc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, taifunc2,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, tdiscec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Turbo Disc EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, tquiccc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, tquickc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, trgec1,    0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Tuning Rio G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, tquickc2,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Taifun Quick D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, trgec1,    0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Tuning Rio G EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, triplec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Triple Poker EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, tripleh1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Triple Poker H1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, trojaec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Troja EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, trojaec2,  0, db512_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Troja EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, tuninec1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Tuning Mallorca EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2001, worldcc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "World Cup C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2001, worldcc2,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "World Cup C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2001, xec1,      0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega-X 12 EC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, 5000c3,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur 5000 12 C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, 5000c3,    0, db512_sound_48, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur 5000 12 C3", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, charlcc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Charly D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, charlyc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Charly D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, dynastc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Dynasty 12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, dynastc1,  0, db512_sound_96, db512, datenbank_state, empty_init, ROT0, "Mega", "Dynasty 12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, goldenc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Golden Fight D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, goldpoc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Goldpokal D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, goldpoc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Goldpokal D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
@@ -1955,15 +1963,15 @@ GAMEL( 2002, pokerpc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mer
 GAMEL( 2002, pokerpc2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Poker Pot C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, powerhc6,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Power Herz As C6", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, quicke36,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Quick-Bingo D E3.6", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, sledc1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2002, stratoc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, sledc1,    0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos LED C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2002, stratoc1,  0, db512_sound_192, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Stratos C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, strikec2,  0, db512, db512, datenbank_state, empty_init, ROT0, "Mega", "Strike 12 EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, xec2,      0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega X EC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, xxlc2,     0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur XXL D12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2002, zackc1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Zack D12 C1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, aircc1,    0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Mega Air D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, azzurcc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Merkur Azzuro D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL( 2003, bluebac2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Blue Ball 12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
+GAMEL( 2003, bluebac2,  0, db512_sound_96, db512, datenbank_state, empty_init, ROT0, "Mega", "Blue Ball 12 C2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, bobbycc1,  0, db512, db512, datenbank_state, empty_init, ROT0, "Merkur", "Bobby D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, chilicc1,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Chili D12 CC1", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL( 2003, chilicc2,  0, db512_sound, db512, datenbank_state, empty_init, ROT0, "Mega", "Chili D12 CC2", MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )

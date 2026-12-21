@@ -1857,7 +1857,7 @@ uint16_t hd63484_device::video_registers_r(int offset)
 			break;
 
 		default:
-			if(LOG) logerror("%s R\n",acrtc_regnames[m_ar/2]);
+			if (LOG && !machine().side_effects_disabled()) logerror("%s R\n",acrtc_regnames[m_ar/2]);
 			break;
 	}
 
@@ -1986,8 +1986,11 @@ uint16_t hd63484_device::read16(offs_t offset)
 		// Read control register
 		uint16_t res;
 
-		if(m_ar == 0) // FIFO read
+		if (m_ar == 0) // FIFO read
 		{
+			if (machine().side_effects_disabled())
+				return (m_fifo_r[0] << 8) | m_fifo_r[1];
+
 			uint8_t data;
 
 			dequeue_r(&data);
@@ -1998,7 +2001,8 @@ uint16_t hd63484_device::read16(offs_t offset)
 		else
 			res = video_registers_r(m_ar);
 
-		inc_ar(2);
+		if (!machine().side_effects_disabled())
+			inc_ar(2);
 
 		return res;
 	}
@@ -2036,12 +2040,17 @@ uint8_t hd63484_device::read8(offs_t offset)
 		// Read control register
 		uint8_t res = 0xff;
 
-		if(m_ar < 2) // FIFO read
+		if (m_ar < 2) // FIFO read
+		{
+			if (machine().side_effects_disabled())
+				return m_fifo_r[0];
 			dequeue_r(&res);
+		}
 		else
 			res = video_registers_r(m_ar & 0xfe) >> (m_ar & 1 ? 0 : 8);
 
-		inc_ar(1);
+		if (!machine().side_effects_disabled())
+			inc_ar(1);
 
 		return res;
 	}

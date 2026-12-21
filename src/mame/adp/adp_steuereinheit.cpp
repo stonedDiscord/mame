@@ -117,6 +117,7 @@ adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig
 	m_dac(*this, "dac"),
 	m_serienplan(*this, "serienplan%u", 0U),
 	m_servicet(*this, "servicet"),
+	m_maschine(*this, "maschine"),
 	m_muenzeinheit(*this, "muenzeinheit"),
 	m_video_read_cb(*this, 0xffff),
 	m_video_write_cb(*this),
@@ -153,8 +154,14 @@ void adp_steuereinheit_device::device_add_mconfig(machine_config &config)
 	ADP_BUS(config, m_serienplan[0], adp_bus_devices, "serienplan").latch_callback().set(FUNC(adp_steuereinheit_device::serienplan_w<0>));
 	ADP_BUS(config, m_serienplan[1], adp_bus_devices, nullptr).latch_callback().set(FUNC(adp_steuereinheit_device::serienplan_w<1>));
 	ADP_BUS(config, m_servicet, adp_bus_devices, nullptr);
+	ADP_BUS(config, m_maschine, adp_maschine_devices, nullptr);
 	ADP_BUS(config, m_muenzeinheit, adp_muenzeinheit_devices, nullptr)
 		.multidrop_callback().set(FUNC(adp_steuereinheit_device::coin_rx_w));
+}
+
+void adp_steuereinheit_device::set_maschine(const char *option)
+{
+	subdevice<adp_bus_device>("maschine")->set_default_option(option);
 }
 
 void adp_steuereinheit_device::set_microtouch()
@@ -221,6 +228,8 @@ void adp_steuereinheit_device::irq_w(int state)
 
 u16 adp_steuereinheit_device::serial_inputs(u16 data)
 {
+	if (m_maschine->get_card_device())
+		data = (data & ~(1 << U10_OUTMA)) | (m_maschine->data_r() << U10_OUTMA);
 	if (m_muenzeinheit->get_card_device())
 		data = (data & ~(1 << U10_OUTEMP)) | (m_muenzeinheit->outemp_r() << U10_OUTEMP);
 	return (data & ~(1 << U10_OUTST)) | (m_servicet->data_r() << U10_OUTST);
@@ -232,6 +241,7 @@ void adp_steuereinheit_device::serial_strobe_w(u8 value)
 	m_serienplan[0]->enable_w(BIT(value, U5_ENANZ1));
 	m_serienplan[1]->enable_w(BIT(value, U5_ENANZ2));
 	m_shift_cb(value);
+	m_maschine->enable_w(BIT(value, U5_EN1MA));
 	m_muenzeinheit->aw_w(BIT(value, U5_AW1));
 	m_muenzeinheit->enable_w(BIT(value, U5_EN1ME));
 	// J6 EnST shares the U5 output with EnANZ.
@@ -243,12 +253,14 @@ void adp_steuereinheit_device::serial_data_w(u8 value)
 	// U7 and U18 distribute one EXTCLK-derived pulse after each U1 load.
 	// J6 DataST shares D0 with 1MA. J12/J13 each have a separate ANZ line.
 	m_muenzeinheit->data_w(BIT(value, U1_ME));
+	m_maschine->data_w(BIT(value, U1_1MA));
 	m_servicet->data_w(BIT(value, U1_1MA));
 	m_serienplan[0]->data_w(BIT(value, U1_ANZ1));
 	m_serienplan[1]->data_w(BIT(value, U1_ANZ2));
 	for (int state : { 1, 0 })
 	{
 		m_muenzeinheit->clock_w(state);
+		m_maschine->clock_w(state);
 		m_servicet->clock_w(state);
 		m_serienplan[0]->clock_w(state);
 		m_serienplan[1]->clock_w(state);
