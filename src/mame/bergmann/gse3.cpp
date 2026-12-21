@@ -67,6 +67,8 @@ public:
 		, m_cabinet_digits(*this, "cabinet_digit%u", 0U)
 		, m_ifc_digits(*this, "ifc_digit%u", 0U)
 		, m_lamps(*this, "lamp%u%u", 0U, 0U)
+		, m_reel_stop(*this, "reel%u", 0U)
+		, m_reel_running(*this, "reel_running%u", 0U)
 		, m_led(*this, "led_error")
 	{
 	}
@@ -87,6 +89,8 @@ private:
 	output_finder<16> m_cabinet_digits;
 	output_finder<5> m_ifc_digits;
 	output_finder<21, 8> m_lamps;
+	output_finder<3> m_reel_stop;
+	output_finder<3> m_reel_running;
 	output_finder<> m_led;
 
 	u8 m_control = 0xff;
@@ -111,6 +115,7 @@ private:
 	u16 m_coin_reply = 0;
 	u64 m_coin_start = 0;
 
+	void update_reels();
 	void coin_w(u8 data);
 	void smp_clock(bool bit);
 	void control_w(u8 data);
@@ -144,6 +149,7 @@ void gse3_state::machine_start()
 	save_item(NAME(m_smp_data));
 	save_item(NAME(m_smp_command));
 	save_item(NAME(m_smp_count));
+	machine().save().register_postload(save_prepost_delegate(FUNC(gse3_state::update_reels), this));
 }
 
 void gse3_state::machine_reset()
@@ -162,6 +168,16 @@ void gse3_state::machine_reset()
 	m_smp_count = m_smp_command = m_smp_data = m_running = 0;
 	m_smp_reply = 0;
 	std::fill(std::begin(m_reel_position), std::end(m_reel_position), 0);
+	update_reels();
+}
+
+void gse3_state::update_reels()
+{
+	for (unsigned i = 0; i < std::size(m_reel_position); ++i)
+	{
+		m_reel_stop[i] = m_reel_position[i];
+		m_reel_running[i] = BIT(m_running, i);
+	}
 }
 
 u8 gse3_state::status_r()
@@ -312,18 +328,22 @@ void gse3_state::smp_clock(bool bit)
 	if ((command & 0x70) == 0x60)
 		m_smp_data = (m_smp_data >> 4) | (command << 4);
 	else if (command >= 0x20 && command <= 0x22)
+	{
 		m_running |= 1U << reel;
+		update_reels();
+	}
 	else if (command >= 0x30 && command <= 0x32)
 	{
 		m_running &= ~(1U << reel);
 		m_reel_position[reel] = m_smp_data;
+		update_reels();
 	}
 	else
 	{
 		if (command >= 0x70 && command <= 0x72)
 			reply = 0x03; // reel status, no faults
 		else if (command == 0x78)
-			reply = m_running;
+			reply = m_running | ioport("PAYOUT")->read(); // Crown 7A tests bit 6 at 8359
 		else if (command >= 0x38 && command <= 0x3a)
 			reply = m_reel_position[reel];
 		else
@@ -458,6 +478,9 @@ static INPUT_PORTS_START( gse3 )
 
 	PORT_START("DOOR")
 	PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_DOOR) PORT_CODE(KEYCODE_O) PORT_NAME("Front Door") PORT_TOGGLE PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0)
+
+	PORT_START("PAYOUT")
+	PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_GAMBLE_PAYOUT) PORT_CHANGED_MEMBER(DEVICE_SELF, FUNC(gse3_state::coin_unit_changed), 0)
 
 	PORT_START("BUTTONS")
 	PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_BUTTON5) PORT_CODE(KEYCODE_V) PORT_NAME("Risk Right")

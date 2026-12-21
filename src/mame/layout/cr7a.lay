@@ -39,6 +39,22 @@ license:CC0-1.0
 		<text string="Cabinet displays"><color red="1" green="1" blue="1" /></text>
 	</element>
 
+	<element name="reel_position">
+		<simplecounter digits="3" maxstate="255"><color red="1" green="0.85" blue="0.45" /></simplecounter>
+	</element>
+	<element name="reel_status" defstate="0">
+		<text state="0" string="STOP"><color red="0.6" green="0.65" blue="0.7" /></text>
+		<text state="1" string="RUN"><color red="0.3" green="1" blue="0.5" /></text>
+	</element>
+	<element name="reel_label">
+		<text string="REELS  /  LAST STOP" />
+	</element>
+	<element name="payout" defstate="0">
+		<rect state="0"><color red="0.12" green="0.25" blue="0.4" /></rect>
+		<rect state="1"><color red="0.2" green="0.55" blue="0.8" /></rect>
+		<text string="PAYOUT"><bounds x="0.1" y="0.2" width="0.8" height="0.6" /></text>
+	</element>
+
 	<group name="lamp_matrix">
 		<repeat count="21">
 			<param name="row" start="0" increment="1" />
@@ -106,6 +122,15 @@ license:CC0-1.0
 		<element name="cabinet_digit12" ref="digit">
 			<bounds x="440" y="75" width="20" height="25" />
 		</element>
+
+		<element ref="reel_label"><bounds x="150" y="170" width="200" height="16" /></element>
+		<repeat count="3">
+			<param name="reel" start="0" increment="1" />
+			<param name="x" start="105" increment="100" />
+			<element name="reel~reel~" ref="reel_position"><bounds x="~x~" y="200" width="90" height="44" /></element>
+			<element name="reel_running~reel~" ref="reel_status"><bounds x="~x~" y="250" width="90" height="16" /></element>
+		</repeat>
+		<element ref="payout" inputtag="PAYOUT" inputmask="0x40"><bounds x="205" y="295" width="90" height="32" /></element>
 
 		<!-- Tableau -->
 		<element name="lamp07" ref="lamp"> <!-- 10 Sonderspiele -->
