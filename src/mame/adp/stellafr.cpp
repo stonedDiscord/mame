@@ -46,6 +46,7 @@ public:
 
 	void sus_160(machine_config &config) ATTR_COLD;
 	void sus_192(machine_config &config) ATTR_COLD;
+	void disc4000(machine_config &config) ATTR_COLD;
 	void sunny(machine_config &config) ATTR_COLD;
 	void sus_tk(machine_config &config) ATTR_COLD;
 	void sus_common(machine_config &config, adp_sus_device &sus) ATTR_COLD;
@@ -77,7 +78,8 @@ protected:
 	uint8_t m_seg[4][8]{};
 	uint16_t m_payout_latch = 0;
 	uint64_t m_payout_eject_ms[4]{};
-	uint8_t m_payout_sensors = 0;
+	bool m_payout_16bit = false;
+	uint16_t m_payout_sensors = 0;
 	uint8_t m_button_shift = 0;
 	uint8_t m_button2_shift = 0;
 
@@ -189,9 +191,10 @@ void stellafr_state::payout_w(bool enable)
 {
 	if (enable)
 	{
-		// ME bit 9 supplies power to the ejectors selected by bits 3-0.
-		u8 const active = BIT(m_me, 9) ? (m_me & 0x0f) : 0;
-		u8 const previous = BIT(m_payout_latch, 9) ? (m_payout_latch & 0x0f) : 0;
+		// The legacy payout unit drives the ejectors directly from ME bits 3-0.
+		// The other unit also requires the ME bit 9 supply enable.
+		u8 const active = (m_payout_16bit || BIT(m_me, 9)) ? (m_me & 0x0f) : 0;
+		u8 const previous = (m_payout_16bit || BIT(m_payout_latch, 9)) ? (m_payout_latch & 0x0f) : 0;
 		for (unsigned tube = 0; tube < 4; ++tube)
 		{
 			if (BIT(active & ~previous, 3 - tube))
@@ -201,10 +204,9 @@ void stellafr_state::payout_w(bool enable)
 	}
 	else
 	{
-		// OUTLI reports tube levels in columns 0-3, or the exit
-		// photocells when ME bit 8 selects the exit check.
-		// Disc 4000 checks OUTLI bit 6 during the Auszahleinheit test.
-		m_payout_sensors = 0x70;
+		// ME bit 8 selects the exit photocells in place of the tube levels.
+		// The 16-bit unit also shifts out the two exit photocell banks.
+		m_payout_sensors = m_payout_16bit ? 0x30 : 0x70;
 		if (BIT(m_payout_latch, 8))
 		{
 			u64 const now = machine().time().as_ticks(1000) + 1;
@@ -213,12 +215,27 @@ void stellafr_state::payout_w(bool enable)
 				if (!m_payout_eject_ms[tube])
 					continue;
 				u64 const elapsed = now - m_payout_eject_ms[tube];
-				if ((elapsed >= 2 && elapsed < 20) || (elapsed >= 150 && elapsed < 170))
+				if (m_payout_16bit)
+				{
+					// A coin crosses the two exit photocells in order, with
+					// both beams interrupted while it passes between them.
+					if (elapsed >= 2 && elapsed < 20)
+						m_payout_sensors |= 1 << (3 - tube);
+					if (elapsed >= 2 && elapsed < 13)
+						m_payout_sensors |= 1 << (11 - tube);
+					if (elapsed >= 9 && elapsed < 20)
+						m_payout_sensors |= 1 << (15 - tube);
+				}
+				else if ((elapsed >= 2 && elapsed < 20) || (elapsed >= 150 && elapsed < 170))
 					m_payout_sensors |= 1 << (3 - tube);
 			}
 		}
 		else
+		{
 			m_payout_sensors |= 0x0f; // cabinet with stocked tubes
+			if (m_payout_16bit)
+				m_payout_sensors |= 0xff00; // both exit sensor banks in the idle test
+		}
 		load_inputs();
 	}
 }
@@ -468,6 +485,16 @@ static INPUT_PORTS_START( allfred )
 	PORT_BIT( 0x0004, IP_ACTIVE_LOW, IPT_SLOT_STOP2 ) PORT_NAME("Hold 2")
 	PORT_BIT( 0x0008, IP_ACTIVE_LOW, IPT_SLOT_STOP3 ) PORT_NAME("Hold 3")
 INPUT_PORTS_END
+
+void stellafr_state::disc4000(machine_config &config)
+{
+	sus_tk(config);
+	// The F2 ROM samples OUTLI bit 6 at $8702 to identify the payout unit.
+	// The 16-bit unit returns this bit low.
+	m_payout_16bit = true;
+	// The service switch at $17594 is active low on DUART IP4.
+	m_steuereinheit->duart_input_callback().set([this]() { return 0xff ^ m_door->read(); });
+}
 
 void stellafr_state::sunny(machine_config &config)
 {
@@ -828,7 +855,7 @@ ROM_END
 } // anonymous namespace
 
 GAMEL(1993, actionf2, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Action (F2)",           MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
-GAMEL(1993, disc4000, 0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc4000 )
+GAMEL(1993, disc4000, 0,        disc4000, stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Disc 4000",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc4000 )
 GAMEL(1993, jack4000, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jackpot 4000",          MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, jumbo400, 0,        sus_192,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Jumbo 400",             MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
 GAMEL(1993, multif2,  0,        sus_tk,  stellafr, stellafr_state, empty_init, ROT0, "ADP",    "Multi (F2)",            MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_stellafr )
