@@ -13,7 +13,6 @@
 class adp_videocontroller_device : public device_t
 {
 public:
-	static constexpr u32 REGISTER_BASE = 0x80;
 	static constexpr u32 RAMDAC_INDEX = 4;
 	static constexpr u32 RAMDAC_PALETTE = 5;
 	static constexpr u32 RAMDAC_MASK = 6;
@@ -22,7 +21,7 @@ public:
 	void set_mirrored_rom() { m_mirrored_rom = true; }
 	adp_videocontroller_device &set_gfx_region(const char *tag) { m_gfx_region = tag; return *this; }
 	adp_videocontroller_device &set_auto_configure_screen(bool enabled) { m_auto_configure_screen = enabled; return *this; }
-	u16 read(offs_t offset, u16 mem_mask = ~0);
+	virtual u16 read(offs_t offset, u16 mem_mask = ~0);
 	virtual void write(offs_t offset, u16 data, u16 mem_mask = ~0);
 
 protected:
@@ -35,26 +34,29 @@ protected:
 
 private:
 	void hd63484_map(address_map &map) ATTR_COLD;
-	bool m_high_resolution = false;
-	bool m_auto_configure_screen = true;
+	bool m_high_resolution;
+	bool m_auto_configure_screen;
 	required_device<hd63484_device> m_acrtc;
 	required_device<palette_device> m_palette;
-	const char *m_gfx_region = ":gfx1";
-	bool m_encoder = false;
-	bool m_mirrored_rom = false;
+	const char *m_gfx_region;
+	bool const m_encoder;
+	bool m_mirrored_rom;
 };
 
 class adp_videocontroller_encoder_device : public adp_videocontroller_device
 {
 public:
 	adp_videocontroller_encoder_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
+	virtual u16 read(offs_t offset, u16 mem_mask = ~0) override;
 	virtual void write(offs_t offset, u16 data, u16 mem_mask = ~0) override;
-	u8 mask_r();
-	void ramdac_map(address_map &map) ATTR_COLD;
 
 protected:
 	virtual void device_add_mconfig(machine_config &config) override ATTR_COLD;
 	virtual void palette_init(palette_device &palette) const override;
+
+private:
+	void ramdac_map(address_map &map) ATTR_COLD;
+	required_device<ramdac_device> m_ramdac;
 };
 
 DECLARE_DEVICE_TYPE(ADP_VIDEOCONTROLLER, adp_videocontroller_device)

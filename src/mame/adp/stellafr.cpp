@@ -42,12 +42,14 @@ public:
 		m_lamps(*this, "lamp%u_%u", 0U, 0U),
 		m_leds(*this, "led%u", 0U),
 		m_tasten(*this, "TZ%u", 0U),
-		m_coin_validator(*this, "COIN")
+		m_coin_validator(*this, "COIN"),
+		m_door(*this, "DOOR")
 	{ }
 
 	void disc4000(machine_config &config) ATTR_COLD;
 	void sunny(machine_config &config) ATTR_COLD;
 	void sus_tk(machine_config &config) ATTR_COLD;
+	void sus_common(machine_config &config, adp_sus_device &sus) ATTR_COLD;
 	void sus_rtc(machine_config &config) ATTR_COLD;
 	void allfred(machine_config &config) ATTR_COLD;
 
@@ -60,7 +62,7 @@ private:
 
 	required_device<adp_steuereinheit_device> m_steuereinheit;
 	optional_device<adp_soundkarte_device> m_soundboard;
-	optional_shared_ptr<u16> m_sus_nvram;
+	required_shared_ptr<u16> m_sus_nvram;
 	output_finder<12> m_alpha;
 	output_finder<5, 4> m_numeric;
 	output_finder<8, 4> m_anzdigit;
@@ -70,6 +72,7 @@ private:
 	output_finder<2> m_leds;
 	optional_ioport_array<8> m_tasten;
 	optional_ioport m_coin_validator;
+	required_ioport m_door;
 
 	uint8_t m_ma1;
 	uint8_t m_ma2;
@@ -82,7 +85,7 @@ private:
 	uint8_t m_strobe = 0;
 	uint8_t m_anz_bank = 0;
 	uint8_t m_anz_cycle = 0;
-	int m_anz_prevpos = -1;
+	int8_t m_anz_prevpos = -1;
 	uint8_t m_seg[4][8]{};
 	bool m_disc_drive = false;
 	uint8_t m_button_shift = 0;
@@ -113,26 +116,12 @@ private:
 
 uint16_t stellafr_state::mux_r()
 {
-	bool li = BIT(m_payout_sensors, 0);
-	bool emp = BIT(m_coin_sensors, 0);
-	bool ma = BIT(m_disc_sensors, 0);
-	bool st = false;
-	bool t = BIT(m_button_shift, 0);
-	bool t2 = BIT(m_button2_shift, 0);
-	bool emp2 = false;
-	bool li2 = false;
-
 	uint16_t data = m_soundboard ? (m_soundboard->data_r() << 8) : 0;
-
-	if (li)   data |= (1 << board::port_u10::U10_OUTLI);
-	if (emp)  data |= (1 << board::port_u10::U10_OUTEMP);
-	if (ma)   data |= (1 << board::port_u10::U10_OUTMA);
-	if (st)   data |= (1 << board::port_u10::U10_OUTST);
-	if (t)    data |= (1 << board::port_u10::U10_OUTT);
-	if (t2)   data |= (1 << board::port_u10::U10_OUTT2);
-	if (emp2) data |= (1 << board::port_u10::U10_EMP2);
-	if (li2)  data |= (1 << board::port_u10::U10_LI2);
-
+	data |= BIT(m_payout_sensors, 0) << board::U10_OUTLI;
+	data |= BIT(m_coin_sensors, 0) << board::U10_OUTEMP;
+	data |= BIT(m_disc_sensors, 0) << board::U10_OUTMA;
+	data |= BIT(m_button_shift, 0) << board::U10_OUTT;
+	data |= BIT(m_button2_shift, 0) << board::U10_OUTT2;
 	return data;
 }
 
@@ -480,26 +469,24 @@ void stellafr_state::disc4000(machine_config &config)
 
 void stellafr_state::sus_tk(machine_config &config)
 {
-	ADP_SUS_TK(config, "sus", 0);
-	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
-	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
-	m_steuereinheit->input_callback().set(FUNC(stellafr_state::mux_r));
-	m_steuereinheit->output_callback().set(FUNC(stellafr_state::controller_output_w));
-	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux_strobe_w));
-	m_steuereinheit->duart_input_callback().set([this]() { return 0xef | ioport("DOOR")->read(); });
-	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
-	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
+	sus_common(config, ADP_SUS_TK(config, "sus", 0));
 }
 
 void stellafr_state::sus_rtc(machine_config &config)
 {
-	ADP_SUS_RTC(config, "sus", 0);
+	sus_common(config, ADP_SUS_RTC(config, "sus", 0));
+}
+
+void stellafr_state::sus_common(machine_config &config, adp_sus_device &sus)
+{
+	sus.set_steuereinheit(m_steuereinheit);
+	sus.set_rom_region(":maincpu");
 	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
 	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
 	m_steuereinheit->input_callback().set(FUNC(stellafr_state::mux_r));
 	m_steuereinheit->output_callback().set(FUNC(stellafr_state::controller_output_w));
 	m_steuereinheit->shift_callback().set(FUNC(stellafr_state::mux_strobe_w));
-	m_steuereinheit->duart_input_callback().set([this]() { return 0xef | ioport("DOOR")->read(); });
+	m_steuereinheit->duart_input_callback().set([this]() { return 0xef | m_door->read(); });
 	m_steuereinheit->duart_output_callback().set(FUNC(stellafr_state::duart_output_w));
 	m_steuereinheit->psg_port_a_callback().set_ioport("IN0");
 }
@@ -510,9 +497,9 @@ void stellafr_state::allfred(machine_config &config)
 	sus_rtc(config);
 	m_disc_drive = true;
 	m_allfred_cabinet = true;
-	m_steuereinheit->duart_input_callback().set([this]() { return 0xff ^ ioport("DOOR")->read(); });
+	m_steuereinheit->duart_input_callback().set([this]() { return 0xff ^ m_door->read(); });
 
-	ADP_SOUNDKARTE(config, m_soundboard);
+	ADP_SOUNDKARTE(config, m_soundboard).set_sample_region("soundkarte");
 	config.set_maximum_quantum(attotime::from_nsec(250));
 	m_steuereinheit->duart_output_callback().append(m_soundboard, FUNC(adp_soundkarte_device::duart_output_w));
 }

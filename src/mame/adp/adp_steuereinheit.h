@@ -8,7 +8,6 @@
 #include "machine/mc68681.h"
 #include "sound/ay8910.h"
 #include "sound/dac.h"
-#include "videocontroller.h"
 #include "bus/adp/bus.h"
 
 class adp_steuereinheit_device : public device_t
@@ -146,6 +145,7 @@ private:
 	void irq_w(int state);
 
 	required_device<mc68681_device> m_duart;
+	required_device<duart_channel> m_channel_b;
 	required_device<ay8910_device> m_psg;
 	required_device<ad7224_device> m_dac;
 	required_device_array<adp_bus_device, 2> m_serienplan;

@@ -46,14 +46,19 @@ adp_videocontroller_device::adp_videocontroller_device(const machine_config &mco
 
 adp_videocontroller_device::adp_videocontroller_device(const machine_config &mconfig, device_type type, const char *tag, device_t *owner, u32 clock) :
 	device_t(mconfig, type, tag, owner, clock),
+	m_high_resolution(false),
+	m_auto_configure_screen(true),
 	m_acrtc(*this, "acrtc"),
 	m_palette(*this, "palette"),
-	m_encoder(type == ADP_VIDEOCONTROLLER_ENCODER)
+	m_gfx_region(finder_base::DUMMY_TAG),
+	m_encoder(type == ADP_VIDEOCONTROLLER_ENCODER),
+	m_mirrored_rom(false)
 {
 }
 
 adp_videocontroller_encoder_device::adp_videocontroller_encoder_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
-	adp_videocontroller_device(mconfig, ADP_VIDEOCONTROLLER_ENCODER, tag, owner, clock)
+	adp_videocontroller_device(mconfig, ADP_VIDEOCONTROLLER_ENCODER, tag, owner, clock),
+	m_ramdac(*this, "ramdac")
 {
 }
 
@@ -67,19 +72,15 @@ void adp_videocontroller_device::device_add_mconfig(machine_config &config)
 	screen.set_screen_update(m_acrtc, FUNC(hd63484_device::update_screen));
 	screen.set_palette(m_palette);
 
-	palette_device &palette(PALETTE(config, m_palette, FUNC(adp_videocontroller_device::palette_init), 0x100));
+	PALETTE(config, m_palette, FUNC(adp_videocontroller_device::palette_init), 0x100);
 	HD63484(config, m_acrtc).set_addrmap(0, &adp_videocontroller_device::hd63484_map);
 	m_acrtc->set_screen("screen");
-	if (m_encoder)
-	{
-		ramdac_device &ramdac(RAMDAC(config, "ramdac", palette));
-		ramdac.set_addrmap(0, &adp_videocontroller_encoder_device::ramdac_map);
-	}
 }
 
 void adp_videocontroller_encoder_device::device_add_mconfig(machine_config &config)
 {
 	adp_videocontroller_device::device_add_mconfig(config);
+	RAMDAC(config, m_ramdac, palette_finder()).set_addrmap(0, &adp_videocontroller_encoder_device::ramdac_map);
 }
 
 adp_videocontroller_device &adp_videocontroller_device::set_high_resolution(bool enabled)
@@ -132,40 +133,34 @@ void adp_videocontroller_encoder_device::palette_init(palette_device &palette) c
 
 void adp_videocontroller_encoder_device::ramdac_map(address_map &map)
 {
-	map(0x000, 0x3ff).rw("ramdac", FUNC(ramdac_device::ramdac_pal_r), FUNC(ramdac_device::ramdac_rgb888_w));
-}
-
-u8 adp_videocontroller_encoder_device::mask_r()
-{
-	return subdevice<ramdac_device>("ramdac")->mask_r();
+	map(0x000, 0x3ff).rw(m_ramdac, FUNC(ramdac_device::ramdac_pal_r), FUNC(ramdac_device::ramdac_rgb888_w));
 }
 
 u16 adp_videocontroller_device::read(offs_t offset, u16 mem_mask)
 {
-	if (offset < 2)
-		return m_acrtc->read16(offset);
-	if (m_encoder && (offset == 6))
-		return downcast<adp_videocontroller_encoder_device &>(*this).mask_r();
-	return 0xffff;
+	return offset < 2 ? m_acrtc->read16(offset) : 0xffff;
 }
-
 
 void adp_videocontroller_device::write(offs_t offset, u16 data, u16 mem_mask)
 {
 	if (offset < 2)
 		m_acrtc->write16(offset, data);
-	else if (m_encoder && (offset >= 4))
-	{
-		switch (offset)
-		{
-		case 4: subdevice<ramdac_device>("ramdac")->index_w(data); break;
-		case 5: subdevice<ramdac_device>("ramdac")->pal_w(data); break;
-		case 6: subdevice<ramdac_device>("ramdac")->mask_w(data); break;
-		}
-	}
+}
+
+u16 adp_videocontroller_encoder_device::read(offs_t offset, u16 mem_mask)
+{
+	if (offset == RAMDAC_MASK)
+		return m_ramdac->mask_r();
+	return adp_videocontroller_device::read(offset, mem_mask);
 }
 
 void adp_videocontroller_encoder_device::write(offs_t offset, u16 data, u16 mem_mask)
 {
-	adp_videocontroller_device::write(offset, data, mem_mask);
+	switch (offset)
+	{
+	case RAMDAC_INDEX:   m_ramdac->index_w(data); break;
+	case RAMDAC_PALETTE: m_ramdac->pal_w(data); break;
+	case RAMDAC_MASK:    m_ramdac->mask_w(data); break;
+	default:             adp_videocontroller_device::write(offset, data, mem_mask); break;
+	}
 }

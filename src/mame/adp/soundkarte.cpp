@@ -29,6 +29,12 @@ adp_soundkarte_device::adp_soundkarte_device(const machine_config &mconfig, cons
 	: device_t(mconfig, ADP_SOUNDKARTE, tag, owner, clock)
 	, m_mcu(*this, "mcu")
 	, m_ymz(*this, "ymz")
+	, m_port_b(0xff)
+	, m_port_d(0xff)
+	, m_read_latch(0xff)
+	, m_host_data(true)
+	, m_host_clock(true)
+	, m_ymz_irq(false)
 {
 }
 
@@ -50,7 +56,6 @@ void adp_soundkarte_device::device_add_mconfig(machine_config &config)
 
 	SPEAKER(config, "speaker").front_center();
 	YMZ280B(config, m_ymz, 16.9344_MHz_XTAL);
-	m_ymz->set_device_rom_tag(":soundkarte");
 	m_ymz->irq_handler().set(FUNC(adp_soundkarte_device::ymz_irq_w));
 	m_ymz->add_route(ALL_OUTPUTS, "speaker", 0.5);
 }

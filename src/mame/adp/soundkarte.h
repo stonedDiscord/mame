@@ -14,6 +14,7 @@ class adp_soundkarte_device : public device_t
 public:
 	adp_soundkarte_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock = 0);
 
+	void set_sample_region(const char *tag) { subdevice<ymz280b_device>("ymz")->set_device_rom_tag(tag); }
 	void duart_output_w(u8 data);
 	u8 data_r() { return !BIT(m_port_d, 1); }
 
@@ -33,12 +34,12 @@ private:
 
 	required_device<at90s2313_device> m_mcu;
 	required_device<ymz280b_device> m_ymz;
-	u8 m_port_b = 0xff;
-	u8 m_port_d = 0xff;
-	u8 m_read_latch = 0xff;
-	bool m_host_data = true;
-	bool m_host_clock = true;
-	bool m_ymz_irq = false;
+	u8 m_port_b;
+	u8 m_port_d;
+	u8 m_read_latch;
+	bool m_host_data;
+	bool m_host_clock;
+	bool m_ymz_irq;
 };
 
 DECLARE_DEVICE_TYPE(ADP_SOUNDKARTE, adp_soundkarte_device)

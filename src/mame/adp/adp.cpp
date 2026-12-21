@@ -100,24 +100,32 @@ public:
 		m_sus(*this, "sus"),
 		m_steuereinheit(*this, "steuereinheit"),
 		m_video(*this, "videocontroller0"),
-		m_in0(*this, "IN0")
+		m_in0(*this, "IN0"),
+		m_dsw1(*this, "DSW1"),
+		m_door(*this, "DOOR")
 	{ }
 
-	void skattv(machine_config &config);
-	void quickjac(machine_config &config);
-	void fashiong(machine_config &config);
-	void fstation(machine_config &config);
-	void funland(machine_config &config);
-	void skattva(machine_config &config);
+	void skattv(machine_config &config) ATTR_COLD;
+	void quickjac(machine_config &config) ATTR_COLD;
+	void fashiong(machine_config &config) ATTR_COLD;
+	void fstation(machine_config &config) ATTR_COLD;
+	void funland(machine_config &config) ATTR_COLD;
+	void skattva(machine_config &config) ATTR_COLD;
 
 protected:
-	void adp_common(machine_config &config);
+	virtual void machine_start() override ATTR_COLD { save_item(NAME(m_mux_data)); }
+	virtual void machine_reset() override ATTR_COLD { m_mux_data = 0; }
+
+	void adp_common(machine_config &config) ATTR_COLD;
 	required_device<adp_sus_device> m_sus;
 	required_device<adp_steuereinheit_device> m_steuereinheit;
 	required_device<adp_videocontroller_device> m_video;
 	required_ioport m_in0;
+	required_ioport m_dsw1;
+	required_ioport m_door;
 
 private:
+	void skattva_nvram_init(nvram_device &nvram, void *base, size_t size) ATTR_COLD;
 	uint8_t m_mux_data = 0;
 	uint16_t input_r();
 	void input_w(uint16_t data);
@@ -136,11 +144,12 @@ public:
 
 	DECLARE_INPUT_CHANGED_MEMBER(cock_rifle);
 	DECLARE_INPUT_CHANGED_MEMBER(fire_rifle);
-	void kkornf4(machine_config &config);
+	void kkornf4(machine_config &config) ATTR_COLD;
 
 protected:
-	virtual void machine_start() override
+	virtual void machine_start() override ATTR_COLD
 	{
+		adp_state::machine_start();
 		m_scan_timer = timer_alloc(FUNC(kkorn_state::scan_tick), this);
 		save_item(NAME(m_rxd));
 		save_item(NAME(m_cocked));
@@ -152,8 +161,12 @@ protected:
 		save_item(NAME(m_column));
 	}
 
-	virtual void machine_reset() override
+	virtual void machine_reset() override ATTR_COLD
 	{
+		adp_state::machine_reset();
+		m_shift = 0;
+		m_row = 0;
+		m_column = 0;
 		m_rxd = true;
 		m_cocked = false;
 		m_light = false;
@@ -493,7 +506,7 @@ void adp_state::quickjac(machine_config &config)
 {
 	ADP_SUS_RTC(config, m_sus, 0);
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx1").set_mirrored_rom();
 	m_steuereinheit->input_callback().set_ioport("IN0");
 	m_steuereinheit->set_microtouch();
 }
@@ -501,18 +514,20 @@ void adp_state::quickjac(machine_config &config)
 void adp_state::adp_common(machine_config &config)
 {
 	ADP_STEUEREINHEIT(config, m_steuereinheit, 0);
+	m_sus->set_steuereinheit(m_steuereinheit);
+	m_sus->set_rom_region(":maincpu");
 	m_steuereinheit->video_read_callback().set(m_video, FUNC(adp_videocontroller_device::read));
 	m_steuereinheit->video_write_callback().set(m_video, FUNC(adp_videocontroller_device::write));
 	m_steuereinheit->irq_callback().set_inputline("sus:maincpu", M68K_IRQ_3);
 	m_steuereinheit->psg_port_a_callback().set_ioport("PA");
-	m_steuereinheit->duart_input_callback().set([this]() { return ioport("DSW1")->read() | (ioport("DOOR")->read() ^ 0x10); });
+	m_steuereinheit->duart_input_callback().set([this]() { return m_dsw1->read() | (m_door->read() ^ 0x10); });
 }
 
 void adp_state::skattv(machine_config &config)
 {
 	ADP_SUS_TK(config, m_sus, 0);
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx1").set_mirrored_rom();
 	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
 	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
 	m_steuereinheit->set_microtouch();
@@ -522,7 +537,7 @@ void kkorn_state::kkornf4(machine_config &config)
 {
 	ADP_SUS_TK(config, m_sus, 0);
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx1").set_mirrored_rom();
 	m_steuereinheit->input_callback().set(FUNC(kkorn_state::mux_r));
 	m_steuereinheit->output_callback().set(FUNC(kkorn_state::mux_w));
 	m_steuereinheit->shift_callback().set(FUNC(kkorn_state::strobe_w));
@@ -542,11 +557,22 @@ void kkorn_state::kkornf4(machine_config &config)
 	config.set_maximum_quantum(attotime::from_usec(3));
 }
 
+void adp_state::skattva_nvram_init(nvram_device &nvram, void *base, size_t size)
+{
+	assert(size == 0x40000);
+	u16 *const ram = static_cast<u16 *>(base);
+	ram[(0xffe450 - 0xfc0000) >> 1] = 0x2400;
+	ram[(0xffe452 - 0xfc0000) >> 1] = 0x0018;
+	ram[(0xffc000 - 0xfc0000) >> 1] = 0x3141;
+	ram[(0xffc002 - 0xfc0000) >> 1] = 0x5926;
+}
+
 void adp_state::skattva(machine_config &config)
 {
-	ADP_SUS_RTC(config, m_sus, 0).set_skattva_nvram_init();
+	ADP_SUS_RTC(config, m_sus, 0);
+	m_sus->nvram().set_custom_handler(FUNC(adp_state::skattva_nvram_init));
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0).set_mirrored_rom();
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx1").set_mirrored_rom();
 	m_steuereinheit->input_callback().set_ioport("IN0");
 	m_steuereinheit->set_microtouch();
 }
@@ -555,7 +581,7 @@ void adp_state::fashiong(machine_config &config)
 {
 	ADP_SUS_TK(config, m_sus, 0);
 	adp_common(config);
-	ADP_VIDEOCONTROLLER(config, m_video, 0);
+	ADP_VIDEOCONTROLLER(config, m_video, 0).set_gfx_region(":gfx1");
 	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
 	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
 	m_steuereinheit->set_microtouch();
@@ -565,7 +591,7 @@ void adp_state::funland(machine_config &config)
 {
 	ADP_SUS_RTC(config, m_sus, 0);
 	adp_common(config);
-	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0).set_auto_configure_screen(false);
+	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0).set_gfx_region(":gfx1").set_auto_configure_screen(false);
 	m_steuereinheit->input_callback().set_ioport("IN0");
 	m_steuereinheit->set_microtouch();
 }
@@ -574,7 +600,7 @@ void adp_state::fstation(machine_config &config)
 {
 	ADP_SUS_TK(config, m_sus, 0).set_large_nvram();
 	adp_common(config);
-	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0).set_high_resolution(true).set_auto_configure_screen(false);
+	ADP_VIDEOCONTROLLER_ENCODER(config, m_video, 0).set_gfx_region(":gfx1").set_high_resolution(true).set_auto_configure_screen(false);
 	m_steuereinheit->input_callback().set(FUNC(adp_state::input_r));
 	m_steuereinheit->output_callback().set(FUNC(adp_state::input_w));
 }

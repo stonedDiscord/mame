@@ -37,8 +37,10 @@ DEFINE_DEVICE_TYPE(ADP_SUS_RTC, adp_sus_rtc_device, "adp_sus_rtc", "ADP SuS CPU 
 adp_sus_device::adp_sus_device(const machine_config &mconfig, device_type type, const char *tag, device_t *owner, u32 clock, bool rtc) :
 	device_t(mconfig, type, tag, owner, clock),
 	m_has_rtc(rtc),
+	m_large_nvram(false),
+	m_rom_region(finder_base::DUMMY_TAG),
 	m_maincpu(*this, "maincpu"),
-	m_steuereinheit(*this, ":steuereinheit"),
+	m_steuereinheit(*this, finder_base::DUMMY_TAG),
 	m_nvram(*this, "nvram"),
 	m_rtc(*this, "rtc")
 {
@@ -59,20 +61,9 @@ void adp_sus_device::device_add_mconfig(machine_config &config)
 	M68000(config, m_maincpu, m_has_rtc ? 12'000'000 : 8'000'000);
 	m_maincpu->set_addrmap(AS_PROGRAM, &adp_sus_device::program_map);
 	m_maincpu->set_addrmap(m68000_device::AS_CPU_SPACE, &adp_sus_device::cpu_space_map);
-	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE).set_custom_handler(FUNC(adp_sus_device::nvram_init));
+	NVRAM(config, m_nvram, nvram_device::DEFAULT_NONE);
 	if (m_has_rtc)
 		MSM6242(config, m_rtc, XTAL(32'768));
-}
-
-void adp_sus_device::nvram_init(nvram_device &nvram, void *base, size_t size)
-{
-	if (!m_skattva_nvram_init)
-		return;
-	u16 *const ram = reinterpret_cast<u16 *>(base);
-	ram[(0xffe450 - 0xfc0000) >> 1] = 0x2400;
-	ram[(0xffe452 - 0xfc0000) >> 1] = 0x0018;
-	ram[(0xffc000 - 0xfc0000) >> 1] = 0x3141;
-	ram[(0xffc002 - 0xfc0000) >> 1] = 0x5926;
 }
 
 void adp_sus_device::device_start()
@@ -81,7 +72,7 @@ void adp_sus_device::device_start()
 
 void adp_sus_device::program_map(address_map &map)
 {
-	map(0x000000, 0x0fffff).rom().region(":maincpu", 0);
+	map(0x000000, 0x0fffff).rom().region(m_rom_region, 0);
 	if (m_has_rtc)
 		map(0x400000, 0x40001f).rw(m_rtc, FUNC(msm6242_device::read), FUNC(msm6242_device::write)).umask16(0x00ff);
 	if (m_has_rtc || m_large_nvram)

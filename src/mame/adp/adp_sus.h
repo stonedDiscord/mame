@@ -6,7 +6,6 @@
 #pragma once
 
 #include "adp_steuereinheit.h"
-#include "videocontroller.h"
 #include "cpu/m68000/m68000.h"
 #include "machine/msm6242.h"
 #include "machine/nvram.h"
@@ -15,7 +14,9 @@ class adp_sus_device : public device_t
 {
 public:
 	void set_large_nvram() { m_large_nvram = true; }
-	adp_sus_device &set_skattva_nvram_init(bool enabled = true) { m_skattva_nvram_init = enabled; return *this; }
+	void set_steuereinheit(const finder_base &board) { m_steuereinheit.set_tag(board); }
+	void set_rom_region(const char *tag) { m_rom_region = tag; }
+	nvram_device &nvram() { return *subdevice<nvram_device>("nvram"); }
 
 protected:
 	adp_sus_device(const machine_config &mconfig, device_type type, const char *tag, device_t *owner, u32 clock, bool rtc);
@@ -23,12 +24,11 @@ protected:
 	virtual void device_start() override ATTR_COLD;
 
 private:
-	void nvram_init(nvram_device &nvram, void *base, size_t size);
 	void program_map(address_map &map) ATTR_COLD;
 	void cpu_space_map(address_map &map) ATTR_COLD;
 	bool const m_has_rtc;
-	bool m_large_nvram = false;
-	bool m_skattva_nvram_init = false;
+	bool m_large_nvram;
+	const char *m_rom_region;
 	required_device<m68000_device> m_maincpu;
 	required_device<adp_steuereinheit_device> m_steuereinheit;
 	required_device<nvram_device> m_nvram;

@@ -73,8 +73,8 @@ public:
 	virtual void input_txd(int state) override { m_touch->rx(state); }
 
 protected:
-	virtual void device_start() override { }
-	virtual void device_add_mconfig(machine_config &config) override
+	virtual void device_start() override ATTR_COLD { }
+	virtual void device_add_mconfig(machine_config &config) override ATTR_COLD
 	{
 		MICROTOUCH(config, m_touch, 9600).stx().set([this](int state) { output_rxd(state); });
 	}
@@ -112,6 +112,7 @@ INPUT_PORTS_END
 adp_steuereinheit_device::adp_steuereinheit_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
 	device_t(mconfig, ADP_STEUEREINHEIT, tag, owner, clock),
 	m_duart(*this, "duart"),
+	m_channel_b(*this, "duart:chb"),
 	m_psg(*this, "aysnd"),
 	m_dac(*this, "dac"),
 	m_serienplan(*this, "serienplan%u", 0U),
@@ -183,16 +184,15 @@ void adp_steuereinheit_device::disable_dac_audio()
 // MR1 at THRB writes and return the ninth bit in the receive FIFO's SR bit 5.
 void adp_steuereinheit_device::coin_tx_w(u8 data)
 {
-	auto &channel = *m_duart->subdevice<duart_channel>("chb");
-	u8 const mode = channel.read_MR1();
-	if ((mode & 0x18) == 0x18 && BIT(channel.read_chan_reg(1), 2))
+	u8 const mode = m_channel_b->read_MR1();
+	if ((mode & 0x18) == 0x18 && BIT(m_channel_b->read_chan_reg(1), 2))
 		m_muenzeinheit->multidrop_w(data | (BIT(mode, 2) << 8));
 	m_duart->write(0x0b, data);
 }
 
 void adp_steuereinheit_device::coin_rx_w(u16 data)
 {
-	m_duart->subdevice<duart_channel>("chb")->rx_fifo_push(u8(data), BIT(data, 8) ? 0x20 : 0);
+	m_channel_b->rx_fifo_push(u8(data), BIT(data, 8) ? 0x20 : 0);
 }
 
 void adp_steuereinheit_device::device_start()
@@ -264,8 +264,8 @@ u16 adp_steuereinheit_device::read(offs_t offset, u16 mem_mask)
 	case 0x100: return serial_inputs(m_input_cb(0, mem_mask));
 	case 0x140:
 		// U3 drives BC1 high only with A1 low. With BDIR low, BC1 low is inactive.
-		return BIT(address, 1) ? 0xffff : (0xff00 | m_psg->data_r());
-	case 0x180: return 0xff00 | m_duart->read((address >> 1) & 0x0f);
+		return !ACCESSING_BITS_0_7 || BIT(address, 1) ? 0xffff : (0xff00 | m_psg->data_r());
+	case 0x180: return ACCESSING_BITS_0_7 ? (0xff00 | m_duart->read(offset & 0x0f)) : 0xffff;
 	default: return 0xffff;
 	}
 }
