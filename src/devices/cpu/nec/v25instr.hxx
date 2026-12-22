@@ -43,7 +43,8 @@
 	}
 
 OP( 0x0f, i_pre_v25  ) { uint32_t ModRM, tmp, tmp2;
-	switch (fetch()) {
+	const uint8_t opcode = fetch();
+	switch (opcode) {
 		case 0x10 : BITOP_BYTE; CLKS(3,3,4,7); tmp2 = Breg(CL) & 0x7; m_ZeroVal = (tmp & (1<<tmp2)) ? 1 : 0; m_CarryVal=m_OverVal=0; break; /* Test */
 		case 0x11 : BITOP_WORD; CLKS(3,3,4,7); tmp2 = Breg(CL) & 0xf; m_ZeroVal = (tmp & (1<<tmp2)) ? 1 : 0; m_CarryVal=m_OverVal=0; break; /* Test */
 		case 0x12 : BITOP_BYTE; CLKS(5,5,4,8); tmp2 = Breg(CL) & 0x7; tmp &= ~(1<<tmp2);  PutbackRMByte(ModRM,tmp);   break; /* Clr */
@@ -69,8 +70,12 @@ OP( 0x0f, i_pre_v25  ) { uint32_t ModRM, tmp, tmp2;
 		case 0x28 : ModRM = fetch(); tmp = GetRMByte(ModRM); tmp <<= 4; tmp |= Breg(AL) & 0xf; Breg(AL) = (Breg(AL) & 0xf0) | ((tmp>>8)&0xf); tmp &= 0xff; PutbackRMByte(ModRM,tmp); CLKM(13,13,9,17,28,28,15,21); break;
 		case 0x2a : ModRM = fetch(); tmp = GetRMByte(ModRM); tmp2 = (Breg(AL) & 0xf)<<4; Breg(AL) = (Breg(AL) & 0xf0) | (tmp&0xf); tmp = tmp2 | (tmp>>4);   PutbackRMByte(ModRM,tmp); CLKM(17,17,13,21,32,32,19,27); break;
 		case 0x2d : GetRB; nec_bankswitch(tmp); CLK(15); break;
-		case 0x31 : ModRM = fetch(); ModRM=0; logerror("%06x: Unimplemented bitfield INS\n",PC()); break;
-		case 0x33 : ModRM = fetch(); ModRM=0; logerror("%06x: Unimplemented bitfield EXT\n",PC()); break;
+		case 0x31 : // INS reg8, reg8
+		case 0x33 : // EXT reg8, reg8
+		case 0x39 : // INS reg8, imm4
+		case 0x3b : // EXT reg8, imm4
+			execute_nec_extended(opcode);
+			break;
 		case 0x91 : RETRBI; CLK(12); break;
 		case 0x92 : FINT; CLK(2); m_no_interrupt = 1; break;
 		case 0x94 : GetRB; TSKSW; CLK(20); break;

@@ -92,10 +92,12 @@ protected:
 
 private:
 	TIMER_CALLBACK_MEMBER(reset_complete);
+	TIMER_CALLBACK_MEMBER(banknote_status);
 	TIMER_CALLBACK_MEMBER(coin_timeout);
 
 	devcb_write_line m_tx_handler;
 	emu_timer *m_reset_timer = nullptr;
+	emu_timer *m_banknote_status_timer = nullptr;
 	emu_timer *m_coin_timer = nullptr;
 	char m_command[5]{};
 	u8 m_command_length = 0;
@@ -114,6 +116,7 @@ nsm_bus_device::nsm_bus_device(const machine_config &mconfig, const char *tag, d
 void nsm_bus_device::device_start()
 {
 	m_reset_timer = timer_alloc(FUNC(nsm_bus_device::reset_complete), this);
+	m_banknote_status_timer = timer_alloc(FUNC(nsm_bus_device::banknote_status), this);
 	m_coin_timer = timer_alloc(FUNC(nsm_bus_device::coin_timeout), this);
 	save_item(NAME(m_command));
 	save_item(NAME(m_command_length));
@@ -128,6 +131,7 @@ void nsm_bus_device::device_reset()
 	set_data_frame(1, 8, PARITY_ODD, STOP_BITS_1);
 	set_rate(9600);
 	m_reset_timer->adjust(attotime::never);
+	m_banknote_status_timer->adjust(attotime::never);
 	m_coin_timer->adjust(attotime::never);
 	m_coin_pending = false;
 	m_command_length = 0;
@@ -158,6 +162,12 @@ TIMER_CALLBACK_MEMBER(nsm_bus_device::coin_timeout)
 TIMER_CALLBACK_MEMBER(nsm_bus_device::reset_complete)
 {
 	for (const char byte : std::string_view(":MR\n"))
+		transmit_byte(byte);
+}
+
+TIMER_CALLBACK_MEMBER(nsm_bus_device::banknote_status)
+{
+	for (const char byte : std::string_view(":SS\n"))
 		transmit_byte(byte);
 }
 
@@ -195,19 +205,27 @@ void nsm_bus_device::received_byte(u8 data)
 			m_reset_timer->adjust(attotime::from_msec(20));
 		}
 		else if (command == ":SS")
+		{
 			reply = "\x06SS\n";
+			// The banknote validator sends a separate status message after the ACK.
+			m_banknote_status_timer->adjust(attotime::from_msec(20));
+		}
 		else if (command == ":MC")
 			reply = "\x06MC 2.0\n"; // Coin validator version. Cash Casino accepts major versions 2 through 9.
 		else if (command == ":MP")
 			reply = "\x06MP 000000\n"; // Validator identification.
 		else if (command == ":FM")
 			reply = "\x06" "FM\n";
+		else if (command == ":AM")
+			reply = "\x06" "Am\n"; // Newer payout controller response.
 		else if (command == ":MV1")
 			reply = "\x06MV1\n";
 		else if (command == ":MV2")
 			reply = "\x06MV2\n";
 		else if (command == ":MV3")
 			reply = "\x06MV3\n";
+		else if (command == ":MN00")
+			reply = "\x06MN00\n";
 		else if (command == ":MN1O")
 			reply = "\x06MN1O\n";
 		else if (command == ":Mn00")
@@ -283,6 +301,8 @@ private:
 	output_finder<128> m_outputs;
 	output_finder<16> m_digit_outputs;
 	u8 m_motor_outputs = 0;
+	u8 m_motor_status = 0;
+	emu_timer *m_motor_timer = nullptr;
 	u8 m_board_shift = 0;
 	u64 m_output_shift = 0;
 	u32 m_input_shift = 0;
@@ -305,6 +325,7 @@ private:
 	void loadout_w(u8 data);
 	void lamp_w(offs_t offset, u8 data);
 	void loadmot_w(u8 data);
+	TIMER_CALLBACK_MEMBER(motor_status_ready);
 	HD44780_PIXEL_UPDATE(lcd_pixel_update);
 };
 
@@ -401,9 +422,11 @@ void st25_state::input_clock_w(int state)
 {
 	if (m_input_clock && !state)
 	{
-		// LB905 connects the serial output of port 11 to the input of port 17.
-		// The output chain comprises the seven 4094s at ports 5 through 11.
-		m_input_shift = (m_input_shift << 1) | BIT(m_output_shift, 55);
+		// LB905 connects port 11's QS' output to port 17 (drawing 120791).
+		// The V25 changes TxD0 after the falling SCK0 edge, so the return
+		// path through the seven 4094s sees the preceding bit. The
+		// polarity at RxD0 matches the original TxD0 level.
+		m_input_shift = (m_input_shift << 1) | !BIT(m_output_shift, 56);
 		m_maincpu->rxd_w<0>(BIT(m_input_shift, 23));
 	}
 	m_input_clock = state;
@@ -411,7 +434,7 @@ void st25_state::input_clock_w(int state)
 
 void st25_state::loadin_w(u8 data)
 {
-	m_input_shift = (m_port15->read() << 16) | (m_port16->read() << 8) | m_port17->read();
+	m_input_shift = ((m_port15->read() | m_motor_status) << 16) | (m_port16->read() << 8) | m_port17->read();
 }
 
 void st25_state::service_strobe_w(u8 data)
@@ -452,7 +475,30 @@ void st25_state::lamp_w(offs_t offset, u8 data)
 void st25_state::loadmot_w(u8 data)
 {
 	// LOADMOT strobes the 4094 at port 5 on the motor board.
-	m_motor_outputs = u8(m_output_shift);
+	const u8 command = ~u8(m_output_shift);
+	if (command != m_motor_outputs)
+	{
+		// The undumped PIC returns a five-bit status on port 15.
+		// Model the reset and initialization sequence used by the host.
+		switch (command)
+		{
+		case 0xb0:
+		case 0xc8:
+			m_motor_status = 0;
+			m_motor_timer->adjust(attotime::never);
+			break;
+		case 0x80:
+			if (m_motor_outputs == 0xc8)
+				m_motor_timer->adjust(attotime::from_msec(40));
+			break;
+		}
+	}
+	m_motor_outputs = command;
+}
+
+TIMER_CALLBACK_MEMBER(st25_state::motor_status_ready)
+{
+	m_motor_status = 0x1f;
 }
 
 HD44780_PIXEL_UPDATE(st25_state::lcd_pixel_update)
@@ -470,8 +516,8 @@ static INPUT_PORTS_START(st25)
 	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_READ_LINE_DEVICE_MEMBER("oki", FUNC(okim6376_device::busy_r))
 	PORT_BIT( 0x47, IP_ACTIVE_LOW, IPT_UNUSED )
 	PORT_CONFNAME( 0x10, 0x10, "Door Contact (TK)" )
-	PORT_CONFSETTING(    0x10, "High" )
-	PORT_CONFSETTING(    0x00, "Low" )
+	PORT_CONFSETTING(    0x10, "Open" )
+	PORT_CONFSETTING(    0x00, "Closed" )
 	PORT_CONFNAME( 0x20, 0x20, "Stand Input (STD)" )
 	PORT_CONFSETTING(    0x20, "High" )
 	PORT_CONFSETTING(    0x00, "Low" )
@@ -534,7 +580,9 @@ void st25_state::machine_start()
 	save_item(NAME(m_service_data));
 	save_item(NAME(m_service_clock));
 	save_item(NAME(m_service_lower_bank));
+	m_motor_timer = timer_alloc(FUNC(st25_state::motor_status_ready), this);
 	save_item(NAME(m_motor_outputs));
+	save_item(NAME(m_motor_status));
 	save_item(NAME(m_board_shift));
 	save_item(NAME(m_output_shift));
 	save_item(NAME(m_input_shift));
@@ -544,6 +592,25 @@ void st25_state::machine_start()
 void st25_state::machine_reset()
 {
 	m_service_lower_bank = false;
+	m_motor_outputs = 0;
+	m_motor_status = 0;
+	m_motor_timer->adjust(attotime::never);
+
+	// Tobago can loop indefinitely while reading its history if the
+	// Timekeeper has no saved history pointer. Reconstruct the empty
+	// history pointer from the firmware's ring base (A130:008A).
+	constexpr offs_t history_pointer = 0x13ee;
+	if (!strcmp(machine().system().name, "tobago")
+			&& m_rtc->read(history_pointer + 0) == 0xff
+			&& m_rtc->read(history_pointer + 1) == 0xff
+			&& m_rtc->read(history_pointer + 2) == 0xff
+			&& m_rtc->read(history_pointer + 3) == 0xff)
+	{
+		m_rtc->write(history_pointer + 0, 0x8a);
+		m_rtc->write(history_pointer + 1, 0x00);
+		m_rtc->write(history_pointer + 2, 0x30);
+		m_rtc->write(history_pointer + 3, 0xa1);
+	}
 }
 
 void st25_state::st25_1(machine_config &config)

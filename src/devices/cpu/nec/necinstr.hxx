@@ -355,8 +355,12 @@ OP( 0x0b, i_or_r16w  ) { DEF_r16w;  ORW;    RegWord(ModRM)=dst;         CLKR(15,
 OP( 0x0c, i_or_ald8  ) { DEF_ald8;  ORB;    Breg(AL)=dst;           CLKS(4,4,2,5);                }
 OP( 0x0d, i_or_axd16 ) { DEF_axd16; ORW;    Wreg(AW)=dst;           CLKS(4,4,2,6);                }
 OP( 0x0e, i_push_cs  ) { PUSH(Sreg(PS));    CLKS(12,8,3,11);   }
-OP( 0x0f, i_pre_nec  ) { uint32_t ModRM, tmp, tmp2;
-	switch (fetch()) {
+OP( 0x0f, i_pre_nec  ) { execute_nec_extended(fetch()); }
+
+void nec_common_device::execute_nec_extended(uint8_t opcode)
+{
+	uint32_t ModRM, tmp, tmp2;
+	switch (opcode) {
 		case 0x10 : BITOP_BYTE; CLKS(3,3,4,7); tmp2 = Breg(CL) & 0x7; if (has_v30_quirks()) { m_AuxVal = 0; SetSZPF_Byte(tmp & (1 << tmp2)); } else { m_ZeroVal = (tmp & (1 << tmp2)) ? 1 : 0; } m_CarryVal=m_OverVal=0; break; /* Test */
 		case 0x11 : BITOP_WORD; CLKS(3,3,4,7); tmp2 = Breg(CL) & 0xf; if (has_v30_quirks()) { m_AuxVal = 0; SetSZPF_Word(tmp & (1 << tmp2)); } else { m_ZeroVal = (tmp & (1 << tmp2)) ? 1 : 0; } m_CarryVal=m_OverVal=0; break; /* Test */
 		case 0x12 : BITOP_BYTE; CLKS(5,5,4,8); tmp2 = Breg(CL) & 0x7; tmp &= ~(1<<tmp2);  PutbackRMByte(ModRM,tmp);   break; /* Clr */

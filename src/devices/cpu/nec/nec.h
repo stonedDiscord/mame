@@ -189,6 +189,7 @@ private:
 	void i_or_axd16();
 	void i_push_cs();
 	void i_pre_nec();
+	void execute_nec_extended(uint8_t opcode);
 	void i_adc_br8();
 	void i_adc_wr16();
 	void i_adc_r8b();
