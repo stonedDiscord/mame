@@ -99,7 +99,7 @@ private:
 	emu_timer *m_reset_timer = nullptr;
 	emu_timer *m_banknote_status_timer = nullptr;
 	emu_timer *m_coin_timer = nullptr;
-	char m_command[5]{};
+	char m_command[6]{};
 	u8 m_command_length = 0;
 	bool m_coin_pending = false;
 };
@@ -214,6 +214,8 @@ void nsm_bus_device::received_byte(u8 data)
 			reply = "\x06MC 2.0\n"; // Coin validator version. Cash Casino accepts major versions 2 through 9.
 		else if (command == ":MP")
 			reply = "\x06MP 000000\n"; // Validator identification.
+		else if (command == ":FB")
+			reply = "\x06" "FB\n";
 		else if (command == ":FM")
 			reply = "\x06" "FM\n";
 		else if (command == ":AM")
@@ -232,10 +234,31 @@ void nsm_bus_device::received_byte(u8 data)
 			reply = "\x06Mn00\n";
 		else if (command == ":Mq00")
 			reply = "\x06Mq00\n";
+		else if (command.size() == 6 && command.starts_with(":Mw"))
+		{
+			// Extended frames carry a seven-bit end-around sum before the newline.
+			transmit_byte(0x06);
+			unsigned checksum = 0x06;
+			for (const u8 byte : command.substr(1, 4))
+			{
+				transmit_byte(byte);
+				checksum += byte;
+				checksum = (checksum & 0xff) + (checksum >> 8);
+			}
+			checksum &= 0x7f;
+			if (checksum == 0x06 || checksum == '\n' || checksum == ':')
+				++checksum;
+			transmit_byte(checksum);
+			transmit_byte('\n');
+		}
+		else if (command == ":MM")
+			reply = "\x06MM\n";
 		else if (command == ":ML2")
 			reply = "\x06ML2\n";
 		else if (command == ":ML3")
 			reply = "\x06ML3\n";
+		else if (command == ":MT0")
+			reply = "\x06MT0\n";
 		else if (command == "\x06MB7" && m_coin_pending)
 		{
 			// The host acknowledges the detected coin before the validator reports acceptance.
@@ -388,12 +411,14 @@ void st25_state::p0_w(u8 data)
 
 u8 st25_state::service_keys_r()
 {
+	// PT7 is the firmware's inhibit input. Keep it low during normal operation.
+	constexpr u8 idle = 0x7f;
 	if (BIT(m_service_port->read(), 7))
-		return 0xff;
+		return idle;
 
 	// The firmware takes the keys in the first sample, then masks them
 	// out of the second sample to identify keys from the other bank.
-	const u8 upper = m_service_keys[0]->read();
+	const u8 upper = m_service_keys[0]->read() & idle;
 	return m_service_lower_bank ? upper & m_service_keys[1]->read() : upper;
 }
 
