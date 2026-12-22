@@ -58,7 +58,9 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
 
 #include "bus/rs232/rs232.h"
 #include "cpu/nec/v25.h"
+#include "cpu/pic16c5x/pic16c5x.h"
 #include "machine/mc68681.h"
+#include "machine/steppers.h"
 #include "machine/timekpr.h"
 #include "sound/okim6376.h"
 #include "video/hd44780.h"
@@ -279,6 +281,10 @@ public:
 	st25_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
+		m_motorcpu(*this, "motor25_2"),
+		m_motorrom(*this, "motor25_2"),
+		m_motor_latch(*this, "motor_latch%u", 0U),
+		m_reels(*this, "reel%u", 0U),
 		m_rtc(*this, "nvram"),
 		m_oki(*this, "oki"),
 		m_duart(*this, "duart"),
@@ -309,6 +315,10 @@ private:
 	bool m_service_clock = true;
 	bool m_service_lower_bank = false;
 	required_device<v25_device> m_maincpu;
+	required_device<pic16c57_device> m_motorcpu;
+	required_region_ptr<u16> m_motorrom;
+	output_finder<2> m_motor_latch;
+	required_device_array<stepper_device, 3> m_reels;
 	required_device<m48t58_device> m_rtc;
 	required_device<okim6376_device> m_oki;
 	required_device<scn2681_device> m_duart;
@@ -325,6 +335,10 @@ private:
 	output_finder<16> m_digit_outputs;
 	u8 m_motor_outputs = 0;
 	u8 m_motor_status = 0;
+	u8 m_motor_portb = 0;
+	u8 m_motor_portc = 0;
+	u8 m_reel_optics = 0;
+	bool m_motor_firmware = false;
 	emu_timer *m_motor_timer = nullptr;
 	u8 m_board_shift = 0;
 	u64 m_output_shift = 0;
@@ -348,6 +362,7 @@ private:
 	void loadout_w(u8 data);
 	void lamp_w(offs_t offset, u8 data);
 	void loadmot_w(u8 data);
+	void motor_portc_w(u8 data);
 	TIMER_CALLBACK_MEMBER(motor_status_ready);
 	HD44780_PIXEL_UPDATE(lcd_pixel_update);
 };
@@ -501,9 +516,9 @@ void st25_state::loadmot_w(u8 data)
 {
 	// LOADMOT strobes the 4094 at port 5 on the motor board.
 	const u8 command = ~u8(m_output_shift);
-	if (command != m_motor_outputs)
+	if (!m_motor_firmware && command != m_motor_outputs)
 	{
-		// The undumped PIC returns a five-bit status on port 15.
+		// The PIC returns a five-bit status on port 15.
 		// Model the reset and initialization sequence used by the host.
 		switch (command)
 		{
@@ -519,6 +534,25 @@ void st25_state::loadmot_w(u8 data)
 		}
 	}
 	m_motor_outputs = command;
+}
+
+void st25_state::motor_portc_w(u8 data)
+{
+	// The PIC strobes the two external latches on RC6 and RC7.
+	const u8 rising = data & ~m_motor_portc;
+	if (BIT(rising, 6))
+	{
+		m_motor_latch[0] = m_motor_portb;
+		m_reels[0]->update(bitswap<4>(m_motor_portb, 1, 2, 3, 0));
+		m_reels[1]->update(bitswap<4>(m_motor_portb >> 4, 1, 2, 3, 0));
+	}
+	if (BIT(rising, 7))
+	{
+		m_motor_latch[1] = m_motor_portb;
+		m_reels[2]->update(bitswap<4>(m_motor_portb, 1, 2, 3, 0));
+	}
+	m_motor_portc = data;
+	m_motor_status = data & 0x1f;
 }
 
 TIMER_CALLBACK_MEMBER(st25_state::motor_status_ready)
@@ -569,7 +603,7 @@ static INPUT_PORTS_START(st25)
 	PORT_BIT( 0xc0, IP_ACTIVE_LOW, IPT_UNUSED )
 
 	PORT_START("PORT15") // Motor board 25.2, drawing 119596
-	PORT_BIT( 0x1f, IP_ACTIVE_HIGH, IPT_UNUSED ) // TODO: PIC16C57 return lines
+	PORT_BIT( 0x1f, IP_ACTIVE_HIGH, IPT_UNUSED ) // PIC16C57 return lines
 	PORT_CONFNAME( 0x20, 0x20, "Port 15 Bit 5 (4H Pin 3)" )
 	PORT_CONFSETTING(    0x20, "High" )
 	PORT_CONFSETTING(    0x00, "Low" )
@@ -601,6 +635,10 @@ INPUT_PORTS_END
 
 void st25_state::machine_start()
 {
+	m_motor_firmware = m_motorrom[0x07ff] != 0xffff;
+	if (m_motor_firmware)
+		m_motorcpu->set_config(m_motorrom[0x0fff]);
+
 	save_item(NAME(m_service));
 	save_item(NAME(m_service_data));
 	save_item(NAME(m_service_clock));
@@ -608,6 +646,9 @@ void st25_state::machine_start()
 	m_motor_timer = timer_alloc(FUNC(st25_state::motor_status_ready), this);
 	save_item(NAME(m_motor_outputs));
 	save_item(NAME(m_motor_status));
+	save_item(NAME(m_motor_portb));
+	save_item(NAME(m_motor_portc));
+	save_item(NAME(m_reel_optics));
 	save_item(NAME(m_board_shift));
 	save_item(NAME(m_output_shift));
 	save_item(NAME(m_input_shift));
@@ -617,8 +658,14 @@ void st25_state::machine_start()
 void st25_state::machine_reset()
 {
 	m_service_lower_bank = false;
-	m_motor_outputs = 0;
+	m_motor_outputs = m_motor_firmware ? 0xff : 0;
 	m_motor_status = 0;
+	m_motor_portb = 0;
+	m_motor_portc = 0;
+	m_motor_latch[0] = 0;
+	m_motor_latch[1] = 0;
+	if (!m_motor_firmware)
+		m_motorcpu->suspend(SUSPEND_REASON_DISABLE, true);
 	m_motor_timer->adjust(attotime::never);
 
 	// Tobago can loop indefinitely while reading its history if the
@@ -654,6 +701,33 @@ void st25_state::st25_1(machine_config &config)
 	m_maincpu->txd_handler<1>().set(FUNC(st25_state::board_data_w));
 	m_maincpu->sck_out_cb().set(FUNC(st25_state::service_clock_w));
 	m_maincpu->rxclk_out_cb().set(FUNC(st25_state::input_clock_w));
+
+	// Provisional 25.2 interface. The clock and reel geometry need verification.
+	PIC16C57(config, m_motorcpu, 4_MHz_XTAL);
+	m_motorcpu->read_a().set([this]() { return 0x0f ^ m_reel_optics; });
+	m_motorcpu->read_b().set([this]() { return m_motor_outputs; });
+	m_motorcpu->write_b().set([this](offs_t, u8 data, u8 mem_mask)
+	{
+		m_motor_portb = (m_motor_portb & ~mem_mask) | data;
+	});
+	m_motorcpu->write_c().set(FUNC(st25_state::motor_portc_w));
+	config.set_perfect_quantum(m_motorcpu);
+
+	// RA0–RA2 read the active-low reel index sensors. The firmware's phase
+	// table drives two reels through RC6's latch and the third through RC7's.
+	for (unsigned i = 0; i < m_reels.size(); ++i)
+	{
+		STEPPER(config, m_reels[i]);
+		m_reels[i]->set_max_steps(96);
+		m_reels[i]->set_start_index(0);
+		m_reels[i]->set_end_index(6);
+		m_reels[i]->set_index_pattern(0);
+		m_reels[i]->set_init_phase(0);
+		m_reels[i]->optic_handler().set([this, i](int state)
+		{
+			m_reel_optics = (m_reel_optics & ~(1U << i)) | (unsigned(state) << i);
+		});
+	}
 
 	nsm_bus_device &nsm_bus(NSM_BUS(config, "nsm_bus", 0));
 	m_maincpu->txd_handler<1>().append(nsm_bus, FUNC(nsm_bus_device::rx_w));
@@ -709,7 +783,20 @@ void st25_state::st25_3(machine_config &config)
 	// extra onboard region
 }
 
+// The board revision used by each set remains to be verified.
+#define ST25_MOTOR_ROMS \
+	ROM_DEFAULT_BIOS("motor25_2") \
+	ROM_SYSTEM_BIOS(0, "none", "No motor controller") \
+	ROM_SYSTEM_BIOS(1, "motor25_2", "Motor controller 25.2") \
+	ROM_SYSTEM_BIOS(2, "motor25_4", "Motor controller 25.4 (firmware only)") \
+	ROM_REGION16_LE(0x2000, "motor25_2", ROMREGION_ERASEFF) \
+	ROMX_LOAD("nsm_motorsteuerung_25.2_120366_17.09.1996_microchip-pic16c57.bin", 0x0000, 0x2000, CRC(24d15ad1) SHA1(82580e58c9622c41753f787c33f1c0404e47d3cf), ROM_BIOS(1)) \
+	ROM_REGION(0x4016, "motor25_4", 0) \
+	ROMX_LOAD("nsm_motorsteuerung_25.4_121937_18.05.1999_microchip-pic16c65b.bin", 0x0000, 0x4016, CRC(285aca0b) SHA1(14dc294f3c6e22ea3da13dab2e34178dc23b66bd), ROM_BIOS(2))
+
 ROM_START(alphar)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -726,6 +813,8 @@ ROM_START(alphar)
 ROM_END
 
 ROM_START(amarillo)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -744,6 +833,8 @@ ROM_START(amarillo)
 ROM_END
 
 ROM_START(arenau)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -757,6 +848,8 @@ ROM_START(arenau)
 ROM_END
 
 ROM_START(avanti)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -773,6 +866,8 @@ ROM_START(avanti)
 ROM_END
 
 ROM_START(ballermn)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -786,6 +881,8 @@ ROM_START(ballermn)
 ROM_END
 
 ROM_START(bgaction)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -801,6 +898,8 @@ ROM_START(bgaction)
 ROM_END
 
 ROM_START(bigkick)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -817,6 +916,8 @@ ROM_START(bigkick)
 ROM_END
 
 ROM_START(blizzard)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -830,6 +931,8 @@ ROM_START(blizzard)
 ROM_END
 
 ROM_START(boosters)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -851,6 +954,8 @@ ROM_START(boosters)
 ROM_END
 
 ROM_START(cashcas)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -867,6 +972,8 @@ ROM_START(cashcas)
 ROM_END
 
 ROM_START(cttower)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -883,6 +990,8 @@ ROM_START(cttower)
 ROM_END
 
 ROM_START(colossos)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -899,6 +1008,8 @@ ROM_START(colossos)
 ROM_END
 
 ROM_START(galaktca)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -915,6 +1026,8 @@ ROM_START(galaktca)
 ROM_END
 
 ROM_START(jamaica)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -927,6 +1040,8 @@ ROM_START(jamaica)
 ROM_END
 
 ROM_START(macaor)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -943,6 +1058,8 @@ ROM_START(macaor)
 ROM_END
 
 ROM_START(majesto)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -959,6 +1076,8 @@ ROM_START(majesto)
 ROM_END
 
 ROM_START(matrixx)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -980,6 +1099,8 @@ ROM_START(matrixx)
 ROM_END
 
 ROM_START(mtclssic)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x20000, "coin", 0) // coin unit, not emulated yet
 	ROM_LOAD("w29ee011__191_043_v5.05_10.05.04__emp_nsm_euro", 0x00000, 0x20000, CRC(079de5e5) SHA1(7f634769a5d9f56d6dae7a66e21b155b21787c36))
 
@@ -1004,6 +1125,8 @@ ROM_START(mtclssic)
 ROM_END
 
 ROM_START(purpurr)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -1017,6 +1140,8 @@ ROM_START(purpurr)
 ROM_END
 
 ROM_START(robin)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -1030,6 +1155,8 @@ ROM_START(robin)
 ROM_END
 
 ROM_START(stakeoff)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -1046,6 +1173,8 @@ ROM_START(stakeoff)
 ROM_END
 
 ROM_START(spasch)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x4000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x0000, 0x4000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -1062,6 +1191,8 @@ ROM_START(spasch)
 ROM_END
 
 ROM_START(tango)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -1075,6 +1206,8 @@ ROM_START(tango)
 ROM_END
 
 ROM_START(tobago)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -1088,6 +1221,8 @@ ROM_START(tobago)
 ROM_END
 
 ROM_START(xeno)
+	ST25_MOTOR_ROMS
+
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
@@ -1105,6 +1240,8 @@ ROM_START(xeno)
 	ROM_RELOAD(0x10000, 0x10000)
 ROM_END
 
+
+#undef ST25_MOTOR_ROMS
 
 } // anonymous namespace
 
