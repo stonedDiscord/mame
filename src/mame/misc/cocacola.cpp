@@ -13,6 +13,7 @@
 #include "cpu/m6800/m6800.h"
 #include "machine/6821pia.h"
 #include "machine/6850acia.h"
+#include "machine/clock.h"
 #include "machine/mc146818.h"
 #include "video/hd44780.h"
 #include "emupal.h"
@@ -56,7 +57,7 @@ protected:
 HD44780_PIXEL_UPDATE(cocacola_state::pixel_update)
 {
 	if (x < 5 && y < 8 && line < 2 && pos < 8)
-		bitmap.pix(y, (line * 8 + pos) * 6 + x) = state;
+		bitmap.pix(line * 8 + y, pos * 6 + x) = state;
 }
 
 void cocacola_state::machine_reset()
@@ -72,8 +73,21 @@ void cocacola_state::machine_start()
 void cocacola_state::cocacola_map(address_map &map)
 {
 	map(0x0000, 0x07ff).ram();
-	map(0x4000, 0x47ff).ram();
-	map(0x6000, 0x67ff).ram();
+	map(0x2000, 0x3fff).ram();
+	map(0x4000, 0x400b).ram();
+	map(0x400c, 0x400c).w(m_rtc, FUNC(mc146818_device::address_w));
+	map(0x400d, 0x400d).rw(m_rtc, FUNC(mc146818_device::data_r), FUNC(mc146818_device::data_w));
+	map(0x400e, 0x400f).ram();
+	map(0x4010, 0x4013).rw(m_pia, FUNC(pia6821_device::read), FUNC(pia6821_device::write));
+	map(0x4014, 0x401f).ram();
+	map(0x4020, 0x4021).rw(m_acia0, FUNC(acia6850_device::read), FUNC(acia6850_device::write));
+	map(0x4022, 0x403f).ram();
+	// The firmware waits on ACIA status bit 1 at 0x4040 and writes data at 0x4041.
+	map(0x4040, 0x4041).rw(m_acia1, FUNC(acia6850_device::read), FUNC(acia6850_device::write));
+	map(0x4042, 0x47ff).ram();
+	map(0x6000, 0x6000).rw(m_lcd, FUNC(hd44780_device::data_r), FUNC(hd44780_device::data_w));
+	map(0x6001, 0x6001).rw(m_lcd, FUNC(hd44780_device::control_r), FUNC(hd44780_device::control_w));
+	map(0x6002, 0x67ff).ram();
 	map(0x8000, 0xffff).rom().region("maincpu", 0);
 }
 
@@ -118,17 +132,23 @@ void cocacola_state::cocacola(machine_config &config)
 	ACIA6850(config, m_acia0, 0);
 	ACIA6850(config, m_acia1, 0);
 
+	clock_device &acia_clock(CLOCK(config, "acia_clock", 153'600)); // 9600 * 16, TODO: verify clock
+	acia_clock.signal_handler().set(m_acia0, FUNC(acia6850_device::write_txc));
+	acia_clock.signal_handler().append(m_acia0, FUNC(acia6850_device::write_rxc));
+	acia_clock.signal_handler().append(m_acia1, FUNC(acia6850_device::write_txc));
+	acia_clock.signal_handler().append(m_acia1, FUNC(acia6850_device::write_rxc));
+
 	MC146818(config, m_rtc, 32.768_kHz_XTAL);
 
 	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_refresh_hz(50);
 	screen.set_screen_update(m_lcd, FUNC(hd44780_device::screen_update));
-	screen.set_size(16*6, 16);
-	screen.set_visarea(0, 16*6-1, 0, 16-1);
+	screen.set_size(8*6, 16);
+	screen.set_visarea(0, 8*6-1, 0, 16-1);
 	screen.set_palette("palette");
 
 	hd44780_device &hd44780(HD44780(config, m_lcd, 270'000));
-	hd44780.set_lcd_size(2, 16);
+	hd44780.set_lcd_size(2, 8);
 	hd44780.set_pixel_update_cb(FUNC(cocacola_state::pixel_update));
 
 	PALETTE(config, "palette").set_entries(2);
