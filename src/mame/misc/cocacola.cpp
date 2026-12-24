@@ -120,7 +120,7 @@ void cocacola_state::cocacola(machine_config &config)
 
 	MC146818(config, m_rtc, 32.768_kHz_XTAL);
 
-	screen_device &screen(SCREEN(config, "screen", SCREEN_TYPE_LCD));
+	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_refresh_hz(50);
 	screen.set_screen_update(m_lcd, FUNC(hd44780_device::screen_update));
 	screen.set_size(16*6, 16);
