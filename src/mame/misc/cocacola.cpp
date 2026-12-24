@@ -128,6 +128,7 @@ void cocacola_state::cocacola(machine_config &config)
 	maincpu.set_addrmap(AS_PROGRAM, &cocacola_state::cocacola_map);
 
 	PIA6821(config, m_pia);
+	m_pia->readpb_handler().set_constant(0x80); // boot waits at 0x88d0 for PB7 high
 
 	ACIA6850(config, m_acia0, 0);
 	ACIA6850(config, m_acia1, 0);
