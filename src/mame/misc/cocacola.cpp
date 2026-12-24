@@ -126,6 +126,7 @@ void cocacola_state::cocacola(machine_config &config)
 	m6802_cpu_device &maincpu(M6802(config, m_maincpu, XTAL(4'000'000))); // TODO: verify clock
 	maincpu.set_ram_enable(false);
 	maincpu.set_addrmap(AS_PROGRAM, &cocacola_state::cocacola_map);
+	maincpu.set_periodic_int(FUNC(cocacola_state::irq0_line_hold), attotime::from_hz(100));
 
 	PIA6821(config, m_pia);
 	m_pia->readpb_handler().set_constant(0x80); // boot waits at 0x88d0 for PB7 high
