@@ -119,7 +119,8 @@ static INPUT_PORTS_START( cocacola )
 	PORT_DIPNAME( 0x10, 0x10, "Clear" )    PORT_DIPLOCATION("SW1:5")
 	PORT_DIPSETTING( 0x10, DEF_STR( On ) )
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
-	PORT_BIT( 0x60, IP_ACTIVE_HIGH, IPT_UNUSED )
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_BUTTON1 ) PORT_NAME("Star")
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED )
 	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN ) // boot waits at 0x88d0 for PB7 high
 INPUT_PORTS_END
 
@@ -167,4 +168,4 @@ ROM_END
 
 
 //    YEAR  NAME    PARENT  COMPAT   MACHINE  INPUT    CLASS          INIT        COMPANY               FULLNAME           FLAGS
-COMP( 1990, cocacola,    0,      0, cocacola, cocacola,cocacola_state,empty_init, u8"Höfer",           "Coca-Cola",        MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
+COMP( 1990, cckaz,    0,      0, cocacola, cocacola,cocacola_state,empty_init, u8"Höfer",           "Coca-Cola",        MACHINE_NOT_WORKING | MACHINE_NO_SOUND_HW )
