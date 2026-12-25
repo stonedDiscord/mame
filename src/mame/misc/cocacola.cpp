@@ -51,13 +51,20 @@ protected:
 
 	required_device<hd44780_device> m_lcd;
 
+	void cocacola_palette(palette_device &palette) const;
 	void cocacola_map(address_map &map);
 };
 
+void cocacola_state::cocacola_palette(palette_device &palette) const
+{
+	palette.set_pen_color(0, rgb_t(138, 146, 112)); // green LCD background
+	palette.set_pen_color(1, rgb_t(16, 20, 16));    // black pixel
+}
+
 HD44780_PIXEL_UPDATE(cocacola_state::pixel_update)
 {
-	if (x < 5 && y < 8 && line < 2 && pos < 8)
-		bitmap.pix(line * 8 + y, pos * 6 + x) = state;
+	if (x < 5 && y < 8 && line == 0 && pos < 8)
+		bitmap.pix(y, pos * 6 + x) = state;
 }
 
 void cocacola_state::machine_reset()
@@ -148,18 +155,18 @@ void cocacola_state::cocacola(machine_config &config)
 	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_refresh_hz(50);
 	screen.set_screen_update(m_lcd, FUNC(hd44780_device::screen_update));
-	screen.set_size(8*6, 16);
-	screen.set_visarea(0, 8*6-1, 0, 16-1);
+	screen.set_size(8*6, 8);
+	screen.set_visarea(0, 8*6-1, 0, 8-1);
 	screen.set_palette("palette");
 
 	hd44780_device &hd44780(HD44780(config, m_lcd, 270'000));
-	hd44780.set_lcd_size(2, 8);
+	hd44780.set_lcd_size(1, 8);
 	hd44780.set_pixel_update_cb(FUNC(cocacola_state::pixel_update));
 
-	PALETTE(config, "palette").set_entries(2);
+	PALETTE(config, "palette", FUNC(cocacola_state::cocacola_palette), 2);
 }
 
-ROM_START( cocacola )
+ROM_START( cckaz )
 	ROM_REGION(0x10000, "maincpu", 0)
 	ROM_LOAD( "hofer_cckaz_6.0.u9", 0x00, 0x8000, CRC(80931f30) SHA1(a01261df38c2996b55bdfe973b78f4ccaec0a2f7) )
 ROM_END
