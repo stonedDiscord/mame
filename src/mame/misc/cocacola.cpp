@@ -104,21 +104,23 @@ static INPUT_PORTS_START( cocacola )
 	PORT_BIT( 0xc0, IP_ACTIVE_LOW, IPT_BUTTON7 )
 
 	PORT_START("DSW1")
-	PORT_DIPNAME( 0x01, 0x00, "Light barrier" )  PORT_DIPLOCATION("SW1:1")
-	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPNAME( 0x01, 0x01, "Light barrier" )  PORT_DIPLOCATION("SW1:1")
 	PORT_DIPSETTING( 0x01, DEF_STR( On ) )
-	PORT_DIPNAME( 0x02, 0x00, "Setup" )    PORT_DIPLOCATION("SW1:2")
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPNAME( 0x02, 0x02, "Setup" )    PORT_DIPLOCATION("SW1:2")
 	PORT_DIPSETTING( 0x02, DEF_STR( On ) )
-	PORT_DIPNAME( 0x04, 0x00, "Test" )    PORT_DIPLOCATION("SW1:3")
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPNAME( 0x04, 0x04, "Test" )    PORT_DIPLOCATION("SW1:3")
 	PORT_DIPSETTING( 0x04, DEF_STR( On ) )
-	PORT_DIPNAME( 0x08, 0x00, "Empty lamps" )    PORT_DIPLOCATION("SW1:4")
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPNAME( 0x08, 0x08, "Empty lamps" )    PORT_DIPLOCATION("SW1:4")
 	PORT_DIPSETTING( 0x08, DEF_STR( On ) )
-	PORT_DIPNAME( 0x10, 0x00, "Clear" )    PORT_DIPLOCATION("SW1:5")
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPNAME( 0x10, 0x10, "Clear" )    PORT_DIPLOCATION("SW1:5")
 	PORT_DIPSETTING( 0x10, DEF_STR( On ) )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_BIT( 0x60, IP_ACTIVE_HIGH, IPT_UNUSED )
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNKNOWN ) // boot waits at 0x88d0 for PB7 high
 INPUT_PORTS_END
 
 void cocacola_state::cocacola(machine_config &config)
@@ -129,7 +131,7 @@ void cocacola_state::cocacola(machine_config &config)
 	maincpu.set_periodic_int(FUNC(cocacola_state::irq0_line_hold), attotime::from_hz(100));
 
 	PIA6821(config, m_pia);
-	m_pia->readpb_handler().set_constant(0x80); // boot waits at 0x88d0 for PB7 high
+	m_pia->readpb_handler().set_ioport("DSW1");
 
 	ACIA6850(config, m_acia0, 0);
 	ACIA6850(config, m_acia1, 0);
