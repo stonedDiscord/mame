@@ -157,6 +157,7 @@ void cocacola_state::cocacola(machine_config &config)
 	screen.set_screen_update(m_lcd, FUNC(hd44780_device::screen_update));
 	screen.set_size(8*6, 8);
 	screen.set_visarea(0, 8*6-1, 0, 8-1);
+	screen.set_physical_aspect(8*6, 8);
 	screen.set_palette("palette");
 
 	hd44780_device &hd44780(HD44780(config, m_lcd, 270'000));
