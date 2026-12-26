@@ -2,6 +2,9 @@
 // copyright-holders:Carl
 
 #include "emu.h"
+
+#include "bus/centronics/ctronics.h"
+#include "bus/rs232/rs232.h"
 #include "cpu/i86/i186.h"
 #include "machine/i8256.h"
 #include "machine/wd_fdc.h"
@@ -58,11 +61,28 @@ void yes_state::yes(machine_config &config)
 	I80186(config, m_maincpu, 16_MHz_XTAL);
 	m_maincpu->set_addrmap(AS_PROGRAM, &yes_state::program_map);
 	m_maincpu->set_addrmap(AS_IO, &yes_state::io_map);
+	m_maincpu->read_slave_ack_callback().set(m_uart, FUNC(i8256_device::inta_r));
 
 	I8256(config, m_uart, 16_MHz_XTAL / 8);
+	m_uart->int_callback().set(m_maincpu, FUNC(i80186_cpu_device::int1_w));
+
+	centronics_device &centronics(CENTRONICS(config, "centronics", centronics_devices, "printer"));
+	centronics.select_handler().set(m_uart, FUNC(i8256_device::write_p1_line<0>));
+	centronics.ack_handler().set(m_uart, FUNC(i8256_device::write_p1_line<3>)); // counted by timer 3 for the print spooler
+	centronics.busy_handler().set(m_uart, FUNC(i8256_device::write_p1_line<4>));
+
+	output_latch_device &cent_data_out(OUTPUT_LATCH(config, "cent_data_out"));
+	centronics.set_output_latch(cent_data_out);
+	m_uart->out_p1_callback().set(centronics, FUNC(centronics_device::write_strobe)).bit(1);
+	m_uart->out_p2_callback().set(cent_data_out, FUNC(output_latch_device::write));
+
+	rs232_port_device &rs232(RS232_PORT(config, "rs232", default_rs232_devices, nullptr));
+	m_uart->txd_handler().set(rs232, FUNC(rs232_port_device::write_txd));
+	rs232.rxd_handler().set(m_uart, FUNC(i8256_device::write_rxd));
+	rs232.cts_handler().set(m_uart, FUNC(i8256_device::write_cts));
 
 	WD2793(config, m_fdc, 16_MHz_XTAL / 8);
-	//m_fdc->intrq_wr_callback().set(m_uart, FUNC(i8256_device::ir));
+	m_fdc->intrq_wr_callback().set(m_maincpu, FUNC(i80186_cpu_device::int2_w));
 	m_fdc->drq_wr_callback().set(m_maincpu, FUNC(i80186_cpu_device::drq1_w));
 
 	screen_device &screen(SCREEN(config, "screen"));
