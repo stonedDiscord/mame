@@ -254,6 +254,7 @@ public:
 	ioport_value coin_lia_r() const;
 	ioport_value disc2000_lig_r() const;
 	ioport_value disc2000_lia_r() const;
+	ioport_value dicemstr_lia_r() const;
 	ioport_value electronic_lim_r() const;
 	ioport_value electronic_lia_r() const;
 	ioport_value dual_lia_r() const;
@@ -699,6 +700,15 @@ ioport_value stella8085_state::disc2000_lia_r() const
 	// LiA are the payout barriers. They are at +12 V until an ejected coin blocks them.
 	// The Disc 2000 firmware checks them at 0x4934-0x4967.
 	return m_short_test ? 0xef : m_payout->barriers();
+}
+
+ioport_value stella8085_state::dicemstr_lia_r() const
+{
+	// Bits 0-3 are the lower coin barriers, which are high until a coin blocks one. The
+	// program only accepts a coin if it blocks the barrier for a short time. Bits 4-7 are
+	// the payout barriers.
+	const uint8_t lower = (m_coin_seq == 3) ? m_coin_lim : 0;
+	return m_short_test ? 0xff : (m_payout->barriers() << 4 | (0x0f & ~lower));
 }
 
 ioport_value stella8085_state::electronic_lim_r() const
@@ -1264,6 +1274,13 @@ static INPUT_PORTS_START( sesam )
 
 	PORT_MODIFY("TZ0")
 	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_TILT ) // SK
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( dicemstr )
+	PORT_INCLUDE(disc2000)
+
+	PORT_MODIFY("TZ2")
+	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::dicemstr_lia_r))
 INPUT_PORTS_END
 
 // Bahia connects ZE4, ZE5 and ZE6 on the auxiliary input row.
@@ -1849,4 +1866,4 @@ GAMEL( 1992, karoas,          0, dicemstr,  servicem, stella8085_state, empty_in
 GAMEL( 1992, mmax,            0, mmax,      mmax,     stella8085_state, empty_init, ROT0, "MEGA",   "Max",               MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1992, mtrio,           0, juwel,     mclub,    stella8085_state, empty_init, ROT0, "MEGA",   "Trio",              MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 // 'STELLA DICE MASTER F2' and 'COPYRIGHT BY ADP LUEBBECKE GERMANY 1993' in ROM
-GAMEL( 1993, dicemstr,        0, dicemstr,  mclub,    stella8085_state, empty_init, ROT0, "Stella", "Dice Master",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1993, dicemstr,        0, dicemstr,  dicemstr, stella8085_state, empty_init, ROT0, "Stella", "Dice Master",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
