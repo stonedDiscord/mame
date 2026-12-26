@@ -1118,15 +1118,6 @@ if SOUNDS["SID6581"]~=null or SOUNDS["SID8580"] then
 	files {
 		MAME_DIR .. "src/devices/sound/mos6581.cpp",
 		MAME_DIR .. "src/devices/sound/mos6581.h",
-		MAME_DIR .. "src/devices/sound/sid.cpp",
-		MAME_DIR .. "src/devices/sound/sid.h",
-		MAME_DIR .. "src/devices/sound/sidenvel.cpp",
-		MAME_DIR .. "src/devices/sound/sidenvel.h",
-		MAME_DIR .. "src/devices/sound/sidvoice.cpp",
-		MAME_DIR .. "src/devices/sound/sidvoice.h",
-		MAME_DIR .. "src/devices/sound/side6581.h",
-		MAME_DIR .. "src/devices/sound/sidw6581.h",
-		MAME_DIR .. "src/devices/sound/sidw8580.h",
 	}
 end
 
@@ -1982,6 +1973,18 @@ if SOUNDS["ROLANDRPP324"] then
 		MAME_DIR .. "src/devices/sound/roland_rpp324.cpp",
 		MAME_DIR .. "src/devices/sound/roland_rpp324.h",
 		MAME_DIR .. "src/devices/sound/roland_rpp324_codec.h",
+	}
+end
+
+---------------------------------------------------
+-- Roland RF5C36/SA-16 sample players
+--@src/devices/sound/roland_sa16.h,SOUNDS["ROLANDSA16"] = true
+---------------------------------------------------
+
+if SOUNDS["ROLANDSA16"] then
+	files {
+		MAME_DIR .. "src/devices/sound/roland_sa16.cpp",
+		MAME_DIR .. "src/devices/sound/roland_sa16.h",
 	}
 end
 
