@@ -17,8 +17,7 @@
     - WD2793PL-02 FDC
 
     TODO:
-    - MUART emulation which handles interrupts, timers, serial and
-      parallel interfaces.
+    - MUART parallel interface (port 2 also selects the floppy drive?)
 
     Notes:
     - If you hit the keyboard a few times it tries to load the OS first
@@ -49,6 +48,7 @@ public:
 		m_cpu(*this, "maincpu"),
 		m_crtc(*this, "crtc"),
 		m_acia(*this, "acia"),
+		m_muart(*this, "muart"),
 		m_palette(*this, "palette"),
 		m_gfxdecode(*this, "gfxdecode"),
 		m_fdc(*this, "fdc"),
@@ -65,6 +65,7 @@ private:
 	required_device<i8086_cpu_device> m_cpu;
 	required_device<hd6845s_device> m_crtc;
 	required_device<acia6850_device> m_acia;
+	required_device<i8256_device> m_muart;
 	required_device<palette_device> m_palette;
 	required_device<gfxdecode_device> m_gfxdecode;
 	required_device<wd2793_device> m_fdc;
@@ -92,7 +93,7 @@ void tulip1_state::io_map(address_map &map)
 //  map(0xfcb0) // ?
 //  map(0xfc80) // ?
 	map(0xfc91, 0xfc91).lr8(NAME([]() -> u8 { return 0x04; })); // ?
-//  map(0xfd00, 0xfd1f) // muart
+	map(0xfd00, 0xfd1f).rw(m_muart, FUNC(i8256_device::read), FUNC(i8256_device::write));
 	map(0xfd98, 0xfd98).rw(m_acia, FUNC(acia6850_device::status_r), FUNC(acia6850_device::control_w));
 	map(0xfd9c, 0xfd9c).rw(m_acia, FUNC(acia6850_device::data_r), FUNC(acia6850_device::data_w));
 	map(0xfe00, 0xfe00).w(m_crtc, FUNC(hd6845s_device::address_w));
@@ -150,6 +151,7 @@ void tulip1_state::tulip1(machine_config &config)
 	I8086(config, m_cpu, 8000000);
 	m_cpu->set_addrmap(AS_PROGRAM, &tulip1_state::mem_map);
 	m_cpu->set_addrmap(AS_IO, &tulip1_state::io_map);
+	m_cpu->set_irq_acknowledge_callback(m_muart, FUNC(i8256_device::inta_cb));
 
 	// video hardware
 	screen_device &screen(SCREEN(config, "screen"));
@@ -165,6 +167,7 @@ void tulip1_state::tulip1(machine_config &config)
 	m_crtc->set_show_border_area(false);
 	m_crtc->set_char_width(8);
 	m_crtc->set_update_row_callback(FUNC(tulip1_state::crtc_update_row));
+	m_crtc->out_vsync_callback().set(m_muart, FUNC(i8256_device::write_p1_line<7>)); // polled before scrolling, exact blanking signal not verified
 
 	ACIA6850(config, m_acia);
 	m_acia->txd_handler().set("kbd", FUNC(rs232_port_device::write_txd));
@@ -175,6 +178,14 @@ void tulip1_state::tulip1(machine_config &config)
 	clock_device &uart_clock(CLOCK(config, "uart_clock", 153600));
 	uart_clock.signal_handler().set(m_acia, FUNC(acia6850_device::write_txc));
 	uart_clock.signal_handler().append(m_acia, FUNC(acia6850_device::write_rxc));
+
+	I8256(config, m_muart, 8'000'000 / 8); // unknown clock, prescaler is set for 1.024 MHz
+	m_muart->int_callback().set_inputline(m_cpu, INPUT_LINE_IRQ0);
+
+	rs232_port_device &serial(RS232_PORT(config, "serial", default_rs232_devices, nullptr));
+	m_muart->txd_handler().set(serial, FUNC(rs232_port_device::write_txd));
+	serial.rxd_handler().set(m_muart, FUNC(i8256_device::write_rxd));
+	serial.cts_handler().set(m_muart, FUNC(i8256_device::write_cts));
 
 	// floppy disk controller
 	WD2793(config, m_fdc, 1000000); // unknown clock
