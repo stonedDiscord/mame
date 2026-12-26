@@ -18,7 +18,6 @@ ToDo:
 - Inputs
 - Layouts
 - Display
-- Sound comms
 - Mechanical sounds
 
 ******************************************************************************************/
@@ -64,6 +63,7 @@ private:
 	u8 ay8910_read();
 	void ay8910_write(u8 data);
 	void t0_t1_w(u8 data);
+	u8 sound_p3_r();
 	void ay8910_columns_w(u8 data);
 	u8 ay8910_inputs_r();
 	void sound_rombank_w(u8 data);
@@ -78,6 +78,7 @@ private:
 	u8 m_ay8910_data = 0U;
 	bool m_ay8910_bdir = false;
 	bool m_ay8910_bc1 = false;
+	u8 m_sound_rxd = 1U;
 
 	required_device<cpu_device> m_maincpu;
 	required_device<i8256_device> m_uart;
@@ -109,6 +110,11 @@ void mephisto_state::t0_t1_w(u8 data)
 	m_ay8910_bdir = BIT(data, 4); // T0
 	m_ay8910_bc1 = BIT(data, 5); // T1
 	ay8910_update();
+}
+
+u8 mephisto_state::sound_p3_r()
+{
+	return 0xfe | m_sound_rxd; // P3.0 is RXD
 }
 
 void mephisto_state::ay8910_update()
@@ -194,6 +200,7 @@ void mephisto_state::machine_start()
 	save_item(NAME(m_ay8910_data));
 	save_item(NAME(m_ay8910_bdir));
 	save_item(NAME(m_ay8910_bc1));
+	save_item(NAME(m_sound_rxd));
 }
 
 void mephisto_state::machine_reset()
@@ -212,7 +219,7 @@ void mephisto_state::mephisto(machine_config &config)
 	/* basic machine hardware */
 	I8088(config, m_maincpu, XTAL(18'000'000)/3);
 	m_maincpu->set_addrmap(AS_PROGRAM, &mephisto_state::mephisto_map);
-	//m_maincpu->set_irq_acknowledge_callback(m_uart, FUNC(i8256_device::inta_callback));
+	m_maincpu->set_irq_acknowledge_callback(m_uart, FUNC(i8256_device::inta_cb));
 
 	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
 
@@ -221,11 +228,10 @@ void mephisto_state::mephisto(machine_config &config)
 
 	I8256(config, m_uart, XTAL(18'000'000)/3);
 	m_uart->int_callback().set_inputline(m_maincpu, INPUT_LINE_IRQ0);
-	//m_uart->txd_handler().set_inputline("audiocpu", MCS51_RX_LINE);
+	m_uart->txd_handler().set([this] (int state) { m_sound_rxd = state; });
 
-	I8155(config, "ic20", XTAL(18'000'000)/6);
-	//i8155_device &i8155_1(I8155(config, "ic20", XTAL(18'000'000)/6));
-	//i8155_1.out_to_callback().set(m_uart, FUNC(i8256_device::write_txc));
+	i8155_device &i8155_1(I8155(config, "ic20", XTAL(18'000'000)/6));
+	i8155_1.out_to_callback().set(m_uart, FUNC(i8256_device::write_txc)); // 500 kHz / 32 = 15625 baud
 
 	I8155(config, "ic9", XTAL(18'000'000)/6);
 	//i8155_device &i8155_2(I8155(config, "ic9", XTAL(18'000'000)/6));
@@ -236,7 +242,9 @@ void mephisto_state::mephisto(machine_config &config)
 	soundcpu.set_addrmap(AS_DATA, &mephisto_state::mephisto_8051_data);
 	soundcpu.port_in_cb<1>().set(FUNC(mephisto_state::ay8910_read));
 	soundcpu.port_out_cb<1>().set(FUNC(mephisto_state::ay8910_write));
+	soundcpu.port_in_cb<3>().set(FUNC(mephisto_state::sound_p3_r));
 	soundcpu.port_out_cb<3>().set(FUNC(mephisto_state::t0_t1_w));
+	soundcpu.port_out_cb<3>().append(m_uart, FUNC(i8256_device::write_rxd)).bit(1);
 
 	/* Sound */
 	genpin_audio(config);
