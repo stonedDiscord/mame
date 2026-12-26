@@ -120,6 +120,98 @@ TIMER_CALLBACK_MEMBER(stella_payout_device::coin_travel)
 		m_timer[param]->adjust(attotime::from_msec(40), param);
 }
 
+// Wheel motor with its index light barrier. The step count and the optical disc are
+// derived from the position tracking in the programs, not measured on real wheels.
+class stella_wheel_device : public device_t
+{
+public:
+	enum class disc : uint8_t
+	{
+		LIGHT_MARK, // one opening at the index position
+		DARK_MARK,  // one flag at the index position
+		SLOTTED     // an opening every eight steps, with a wider one at the index position
+	};
+
+	template <typename T>
+	stella_wheel_device(const machine_config &mconfig, T &&tag, device_t *owner, unsigned steps, disc type) :
+		stella_wheel_device(mconfig, std::forward<T>(tag), owner, uint32_t(0))
+	{
+		m_steps = steps;
+		m_disc = type;
+	}
+	stella_wheel_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock = 0);
+
+	void phase_w(uint8_t data); // two coils, one step for each quadrature transition
+	void step_w(int state);     // single line, one step for each edge
+	int index_r() const;
+
+protected:
+	void device_start() override ATTR_COLD;
+
+private:
+	void advance(int steps);
+
+	output_finder<> m_pos_out;
+	uint16_t m_steps = 48;
+	disc m_disc = disc::LIGHT_MARK;
+	uint16_t m_pos = 0;
+	uint8_t m_lines = 0;
+};
+
+DEFINE_DEVICE_TYPE_PRIVATE(STELLA_WHEEL, stella_wheel_device, stella_wheel_device, "stella_wheel", "Stella wheel")
+
+stella_wheel_device::stella_wheel_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock) :
+	device_t(mconfig, STELLA_WHEEL, tag, owner, clock),
+	m_pos_out(*this, "pos")
+{
+}
+
+void stella_wheel_device::device_start()
+{
+	save_item(NAME(m_pos));
+	save_item(NAME(m_lines));
+}
+
+void stella_wheel_device::advance(int steps)
+{
+	m_pos = (m_pos + m_steps + steps) % m_steps;
+	m_pos_out = m_pos;
+}
+
+void stella_wheel_device::phase_w(uint8_t data)
+{
+	// The programs step through 0, 1, 3, 2.
+	static constexpr uint8_t PHASE[4] = { 0, 1, 3, 2 };
+	const uint8_t delta = (PHASE[data & 3] - PHASE[m_lines & 3]) & 3;
+	m_lines = data & 3;
+	if (delta == 1)
+		advance(1);
+	else if (delta == 3)
+		advance(-1);
+}
+
+void stella_wheel_device::step_w(int state)
+{
+	if (state != m_lines)
+	{
+		m_lines = state;
+		advance(1);
+	}
+}
+
+int stella_wheel_device::index_r() const
+{
+	switch (m_disc)
+	{
+	case disc::DARK_MARK:
+		return m_pos < 1 || m_pos > 3;
+	case disc::SLOTTED:
+		return (m_pos % 8) < ((m_pos < 8) ? 6 : 2);
+	default:
+		return m_pos < 6;
+	}
+}
+
 class stella8085_state : public driver_device
 {
 public:
@@ -131,7 +223,9 @@ public:
 		m_kdc(*this, "kdc"),
 		m_payout(*this, "payout"),
 		m_motor(*this, "motor%u", 0U),
+		m_wheel(*this, "wheel%u", 0U),
 		m_tz(*this, "TZ%u", 0U),
+		m_coin(*this, "COIN"),
 		m_dsw(*this, "DSW"),
 		m_digits(*this, "digit%u", 0U),
 		m_lamps(*this, "lamp%u%u", 0U, 0U),
@@ -142,12 +236,29 @@ public:
 	void dicemstr(machine_config &config) ATTR_COLD;
 	void doppelpot(machine_config &config) ATTR_COLD;
 	void excellent(machine_config &config) ATTR_COLD;
+	void herzas(machine_config &config) ATTR_COLD;
+	void juwel(machine_config &config) ATTR_COLD;
+	void kniffi(machine_config &config) ATTR_COLD;
+	void macao(machine_config &config) ATTR_COLD;
+	void mastro(machine_config &config) ATTR_COLD;
+	void mmax(machine_config &config) ATTR_COLD;
+	void rasant(machine_config &config) ATTR_COLD;
+	void sesam(machine_config &config) ATTR_COLD;
+	void superpro(machine_config &config) ATTR_COLD;
+	void treffasm(machine_config &config) ATTR_COLD;
+
+	void init_treffasm() ATTR_COLD;
 	DECLARE_INPUT_CHANGED_MEMBER(dip_changed);
+	ioport_value coin_lim_r() const;
 	ioport_value coin_lig_r() const;
 	ioport_value coin_lia_r() const;
 	ioport_value disc2000_lig_r() const;
 	ioport_value disc2000_lia_r() const;
+	ioport_value electronic_lim_r() const;
+	ioport_value electronic_lia_r() const;
+	ioport_value dual_lia_r() const;
 	ioport_value key_return_r() const;
+	ioport_value emitter_r() const { return !m_short_test; }
 	template <unsigned Counter> ioport_value counter_not_zero_r() const;
 
 protected:
@@ -155,6 +266,11 @@ protected:
 	void machine_reset() override ATTR_COLD;
 
 	void mainboard(machine_config &config, const XTAL &clock) ATTR_COLD;
+	void board_4087(machine_config &config) ATTR_COLD;
+	void board_4109(machine_config &config) ATTR_COLD;
+	void coded_wheels(machine_config &config) ATTR_COLD;
+	void phase_wheels(machine_config &config, unsigned steps, stella_wheel_device::disc type) ATTR_COLD;
+	void card_wheels(machine_config &config, unsigned count) ATTR_COLD;
 
 private:
 	uint8_t m_digit = 0U;
@@ -175,6 +291,8 @@ private:
 	uint16_t m_count[3] = { 0, 0, 0 };  // G/M/S up-down counter values (excellent layout)
 	uint8_t m_io71_last = 0;            // previous io71 value, for counter coil edge detection
 
+	uint8_t m_wheel_bank = 0;           // Mega Max wheel light barrier selection
+
 	bool m_is_4087 = false;
 
 	required_device<i8085a_cpu_device> m_maincpu;
@@ -183,7 +301,9 @@ private:
 	required_device<i8279_device> m_kdc;
 	required_device<stella_payout_device> m_payout;
 	optional_device_array<stepper_device, 5> m_motor;
+	optional_device_array<stella_wheel_device, 6> m_wheel;
 	required_ioport_array<8> m_tz;
+	required_ioport m_coin;
 	required_ioport m_dsw;
 	output_finder<16> m_digits;
 	output_finder<8, 8> m_lamps;
@@ -205,16 +325,23 @@ private:
 	void update_dip_switches();
 
 	void large_program_map(address_map &map) ATTR_COLD;
+	void treffasm_opcodes_map(address_map &map) ATTR_COLD;
 	void program_4087_map(address_map &map) ATTR_COLD;
 	void program_4040_map(address_map &map) ATTR_COLD;
 	void io_map(address_map &map) ATTR_COLD;
 	void io_4040_map(address_map &map) ATTR_COLD;
+	void io_4109_map(address_map &map) ATTR_COLD;
 
 	// I8256 ports
 	uint8_t lw_r(); //P1.0-P1.3
 	void machine1_w(uint8_t data);
 	void machine2_w(uint8_t data);
 	void update_optics();
+	uint8_t wheel_index_r();
+	uint8_t wheel_index_mux_r();
+	void wheel_phase_w(uint8_t data);
+	void wheel_phase5_w(uint8_t data);
+	void wheel_step_w(uint8_t data);
 
 	// coin acceptor
 	TIMER_CALLBACK_MEMBER(coin_seq_tick);
@@ -268,6 +395,7 @@ void stella8085_state::machine_start()
 	save_item(NAME(m_short_test));
 	save_item(NAME(m_count));
 	save_item(NAME(m_io71_last));
+	save_item(NAME(m_wheel_bank));
 	machine().save().register_postload(save_prepost_delegate(FUNC(stella8085_state::update_dip_switches), this));
 }
 
@@ -308,6 +436,13 @@ void stella8085_state::large_program_map(address_map &map)
 	map(0xa000, 0xffff).rom(); // ICD6
 }
 
+void stella8085_state::treffasm_opcodes_map(address_map &map)
+{
+	map(0x0000, 0x7fff).rom().region("opcodes", 0);
+	map(0x8000, 0x9fff).ram().share("nvram");
+	map(0xa000, 0xffff).rom().region("opcodes", 0xa000);
+}
+
 void stella8085_state::program_4087_map(address_map &map)
 {
 	map(0x0000, 0x8fff).rom(); // ICE6, ICD6, ICC5
@@ -344,6 +479,14 @@ void stella8085_state::io_4040_map(address_map &map)
 	map(0x70, 0x73).rw("ppi", FUNC(i8255_device::read), FUNC(i8255_device::write));
 	map(0x80, 0x81).rw(m_kdc, FUNC(i8279_device::read), FUNC(i8279_device::write));
 	map(0x90, 0x9f).rw(m_uart, FUNC(i8256_device::read), FUNC(i8256_device::write));
+}
+
+void stella8085_state::io_4109_map(address_map &map)
+{
+	io_map(map);
+	// The programs probe register 0xE for an RTC with 8-bit registers first, and
+	// fall back to the RTC62421 when the upper nibble can't be written.
+	map(0x00, 0x0f).rw("rtc", FUNC(rtc62421_device::read), FUNC(rtc62421_device::write));
 }
 
 /*********************************************
@@ -424,6 +567,45 @@ void stella8085_state::machine2_w(uint8_t data)
 		motor->draw();
 }
 
+uint8_t stella8085_state::wheel_index_r()
+{
+	// same connections as lw_r
+	uint8_t data = 0x70;
+	for (unsigned n = 0; n < 5; n++)
+		if (m_wheel[n].found() && m_wheel[n]->index_r())
+			data |= 1 << ((n == 4) ? 7 : n);
+	return data;
+}
+
+uint8_t stella8085_state::wheel_index_mux_r()
+{
+	// P2.6 selects which three of the six light barriers are connected to P1.0-P1.2.
+	// P1.7 is the data input of a serial interface that uses P2.6 and P2.7 as outputs.
+	uint8_t data = 0xf8;
+	for (unsigned n = 0; n < 3; n++)
+		data |= m_wheel[m_wheel_bank + n]->index_r() << n;
+	return data;
+}
+
+void stella8085_state::wheel_phase_w(uint8_t data)
+{
+	for (unsigned n = 0; n < 4; n++)
+		m_wheel[n]->phase_w(BIT(data, n * 2, 2));
+}
+
+void stella8085_state::wheel_phase5_w(uint8_t data)
+{
+	m_wheel[4]->phase_w(BIT(data, 4, 2));
+}
+
+void stella8085_state::wheel_step_w(uint8_t data)
+{
+	for (unsigned n = 0; n < m_wheel.size(); n++)
+		if (m_wheel[n].found())
+			m_wheel[n]->step_w(BIT(data, n));
+	m_wheel_bank = BIT(data, 6) ? 0 : 3;
+}
+
 /*********************************************
 *      I8279 Keyboard-Disply Interface       *
 *                                            *
@@ -450,36 +632,33 @@ uint8_t stella8085_state::kbd_rl_r()
 	// The 8279 is in 16-character display mode, so its scan counter runs 0-15,
 	// but only 8 sensor rows (TZ0-TZ7) exist - mask the scan line to 8.
 	const uint8_t row = m_kbd_sl & 7;
-	uint8_t data = m_tz[row]->read();
 
-	// This returns the physical RL pin levels; the i8279 inverts them into its sensor
-	// RAM (rl = in_rl ^ 0xff, see i8279.cpp), so the firmware reads the complement.
-	// On the 4087, a high level on an input line closes a 4066 switch that pulls RL low.
-
-	// Row 1 = coin acceptor (LIM1-4 bits 0-3, LIG bit 7). IPT_COIN keys only trigger
-	// the sequencer; the line levels are replayed by coin_seq_tick.
+	// Row 1 = coin acceptor. The coin inputs only trigger the sequencer, which
+	// replays the light barrier levels while the coin passes.
 	if (row == 1)
 	{
-		// The host coin inputs use active-high press detection. The sequencer
-		// supplies the physical LIM and LIG levels separately.
-		const uint8_t keys = data & 0x0f;
+		const uint8_t keys = m_coin->read();
 		const uint8_t pressed = keys & ~m_coin_keys;
 		m_coin_keys = keys;
-		if (m_short_test)
-			return 0xff;
-
-		if (pressed && m_coin_seq == 0)
+		if (!m_short_test && pressed && m_coin_seq == 0)
 		{
 			m_coin_lim = pressed & (~pressed + 1); // a single denomination
 			m_coin_seq = 1;
 			m_coin_timer->adjust(attotime::zero);
 		}
-
-		const uint8_t upper = m_coin_seq == 2 ? m_coin_lim : 0;
-		data = (data & 0x80) | 0x70 | (0x0f & ~upper);
 	}
 
-	return data;
+	// This returns the physical RL pin levels; the i8279 inverts them into its sensor
+	// RAM (rl = in_rl ^ 0xff, see i8279.cpp), so the firmware reads the complement.
+	// On the 4087, a high level on an input line closes a 4066 switch that pulls RL low.
+	return m_tz[row]->read();
+}
+
+ioport_value stella8085_state::coin_lim_r() const
+{
+	// LiM are the upper denomination barriers, high until a coin blocks one
+	const uint8_t upper = (m_coin_seq == 2) ? m_coin_lim : 0;
+	return m_short_test ? 0x0f : (0x0f & ~upper);
 }
 
 ioport_value stella8085_state::coin_lig_r() const
@@ -520,6 +699,29 @@ ioport_value stella8085_state::disc2000_lia_r() const
 	// LiA are the payout barriers. They are at +12 V until an ejected coin blocks them.
 	// The Disc 2000 firmware checks them at 0x4934-0x4967.
 	return m_short_test ? 0xef : m_payout->barriers();
+}
+
+ioport_value stella8085_state::electronic_lim_r() const
+{
+	// Lower coin barriers. A coin blocks its barrier on TZ2 first, then both, then only
+	// this one. The programs reject any other order.
+	return m_short_test ? 0x0f : (m_coin_seq >= 3) ? m_coin_lim : 0;
+}
+
+ioport_value stella8085_state::electronic_lia_r() const
+{
+	// Bits 0-3 are the upper coin barriers, which also see the coins that are paid out.
+	// Bit 5 removes the coin from the tube again, so it is probably the cash box barrier.
+	// The programs detect this acceptor by the low level on bits 6 and 7.
+	const uint8_t upper = (m_coin_seq == 2 || m_coin_seq == 3) ? m_coin_lim : 0;
+	return m_short_test ? 0x6f : (m_payout->barriers() | upper);
+}
+
+ioport_value stella8085_state::dual_lia_r() const
+{
+	// Bits 0-3 are the upper coin barriers and bits 4-7 are the payout barriers
+	const uint8_t upper = (m_coin_seq == 2 || m_coin_seq == 3) ? m_coin_lim : 0;
+	return m_short_test ? 0xff : (m_payout->barriers() << 4 | upper);
 }
 
 TIMER_CALLBACK_MEMBER(stella8085_state::coin_seq_tick)
@@ -852,11 +1054,14 @@ static INPUT_PORTS_START( stella8085_dip )
 INPUT_PORTS_END
 
 static INPUT_PORTS_START( stella8085_coin )
+	PORT_START("COIN")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10")
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00")
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00")
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00")
+
 	PORT_START("TZ1")
-	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_COIN4 ) PORT_NAME("DM 0.10") // LIM1
-	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_COIN3 ) PORT_NAME("DM 1.00") // LIM2
-	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_COIN2 ) PORT_NAME("DM 2.00") // LIM3
-	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_COIN1 ) PORT_NAME("DM 5.00") // LIM4
+	PORT_BIT( 0x0f, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::coin_lim_r)) // LIM1-4
 	PORT_BIT( 0x70, IP_ACTIVE_LOW, IPT_UNUSED ) // NC and MK
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::coin_lig_r))
 
@@ -958,6 +1163,109 @@ static INPUT_PORTS_START( elitdisc )
 	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::counter_not_zero_r<2>))
 INPUT_PORTS_END
 
+// The following inputs were derived from the self-tests and the coin handling in the
+// programs. Only their rest levels are known, so the button assignments are guesses.
+
+// Acceptor with a second set of coin barriers
+static INPUT_PORTS_START( mclub )
+	PORT_INCLUDE(disc2000)
+
+	PORT_MODIFY("TZ1")
+	PORT_BIT( 0x0f, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::electronic_lim_r))
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_UNUSED ) // MK
+
+	PORT_MODIFY("TZ2")
+	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::dual_lia_r))
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( m21point )
+	PORT_INCLUDE(mclub)
+
+	PORT_MODIFY("TZ0")
+	PORT_CONFNAME( 0x01, 0x01, "Door (Türschalter)" ) // TS
+	PORT_CONFSETTING(    0x01, "Closed" )
+	PORT_CONFSETTING(    0x00, "Open" )
+
+	PORT_MODIFY("TZ3")
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_UNKNOWN )
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( mmax )
+	PORT_INCLUDE(m21point)
+
+	// light barrier buttons, high at rest
+	PORT_MODIFY("TZ0")
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::emitter_r))
+	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_SLOT_STOP3 ) // STR
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_START ) // NF
+
+	PORT_MODIFY("TZ3")
+	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_GAMBLE_LOW )
+	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_GAMBLE_HIGH )
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_UNKNOWN )
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_SLOT_STOP2 )
+INPUT_PORTS_END
+
+// Acceptor with one set of coin signals and the LiG barrier on TZ2
+static INPUT_PORTS_START( juwel )
+	PORT_INCLUDE(disc2000)
+
+	PORT_MODIFY("TZ1")
+	PORT_BIT( 0x0f, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::electronic_lim_r))
+	PORT_BIT( 0x80, IP_ACTIVE_LOW, IPT_UNUSED )
+
+	PORT_MODIFY("TZ2")
+	PORT_BIT( 0xff, IP_ACTIVE_HIGH, IPT_CUSTOM ) PORT_CUSTOM_MEMBER(FUNC(stella8085_state::electronic_lia_r))
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( extrbltt )
+	PORT_INCLUDE(juwel)
+
+	PORT_MODIFY("TZ3")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_BUTTON1 )
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON2 )
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON3 )
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_BUTTON4 )
+	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_BUTTON5 )
+
+	PORT_MODIFY("TZ4")
+	PORT_BIT( 0x06, IP_ACTIVE_HIGH, IPT_UNKNOWN )
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( sherzas )
+	PORT_INCLUDE(extrbltt)
+
+	PORT_MODIFY("TZ4")
+	PORT_BIT( 0x07, IP_ACTIVE_HIGH, IPT_UNKNOWN )
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( herzas )
+	PORT_INCLUDE(extrbltt)
+
+	PORT_MODIFY("TZ0")
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_TILT ) // SK
+
+	PORT_MODIFY("TZ4")
+	PORT_BIT( 0x06, IP_ACTIVE_LOW, IPT_UNKNOWN )
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( kniffi )
+	PORT_INCLUDE(extrbltt)
+
+	PORT_MODIFY("TZ3")
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_BUTTON6 )
+
+	PORT_MODIFY("TZ4")
+	PORT_BIT( 0x06, IP_ACTIVE_LOW, IPT_UNKNOWN )
+INPUT_PORTS_END
+
+static INPUT_PORTS_START( sesam )
+	PORT_INCLUDE(disc2000)
+
+	PORT_MODIFY("TZ0")
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_TILT ) // SK
+INPUT_PORTS_END
+
 // Bahia connects ZE4, ZE5 and ZE6 on the auxiliary input row.
 static INPUT_PORTS_START( bahia )
 	PORT_INCLUDE(stella8085_dip)
@@ -1032,14 +1340,8 @@ void stella8085_state::mainboard(machine_config &config, const XTAL &clock)
 
 }
 
-void stella8085_state::doppelpot(machine_config &config)
+void stella8085_state::coded_wheels(machine_config &config)
 {
-	m_is_4087 = true;
-	mainboard(config, 6.144_MHz_XTAL);
-	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::program_4087_map);
-	m_maincpu->in_sid_func().set_constant(0); // battery monitor (ICA2), high when the battery is low
-	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
-
 	m_uart->out_p2_callback().set(FUNC(stella8085_state::machine1_w)); //M1-4
 	m_uart->in_p1_callback().set(FUNC(stella8085_state::lw_r));
 	m_uart->out_p1_callback().set(FUNC(stella8085_state::machine2_w));
@@ -1052,6 +1354,33 @@ void stella8085_state::doppelpot(machine_config &config)
 	REEL(config, m_motor[2], MPU3_48STEP_REEL, 96, 2, 0x00, 2);
 	REEL(config, m_motor[3], MPU3_48STEP_REEL, 96, 2, 0x00, 2);
 	REEL(config, m_motor[4], MPU3_48STEP_REEL, 96, 2, 0x00, 2);
+}
+
+void stella8085_state::phase_wheels(machine_config &config, unsigned steps, stella_wheel_device::disc type)
+{
+	for (unsigned n = 0; n < 5; n++)
+		STELLA_WHEEL(config, m_wheel[n], steps, type);
+	m_uart->in_p1_callback().set(FUNC(stella8085_state::wheel_index_r));
+	m_uart->out_p1_callback().set(FUNC(stella8085_state::wheel_phase5_w));
+	m_uart->out_p2_callback().set(FUNC(stella8085_state::wheel_phase_w));
+}
+
+void stella8085_state::card_wheels(machine_config &config, unsigned count)
+{
+	// 60 positions with eight steps each
+	for (unsigned n = 0; n < count; n++)
+		STELLA_WHEEL(config, m_wheel[n], 60 * 8, stella_wheel_device::disc::LIGHT_MARK);
+	m_uart->in_p1_callback().set(FUNC(stella8085_state::wheel_index_r));
+	m_uart->out_p2_callback().set(FUNC(stella8085_state::wheel_step_w));
+}
+
+void stella8085_state::board_4087(machine_config &config)
+{
+	m_is_4087 = true;
+	mainboard(config, 6.144_MHz_XTAL);
+	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::program_4087_map);
+	m_maincpu->in_sid_func().set_constant(0); // battery monitor (ICA2), high when the battery is low
+	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
 
 	config.set_default_layout(layout_adpservice);
 
@@ -1062,11 +1391,12 @@ void stella8085_state::doppelpot(machine_config &config)
 		.add_route(ALL_OUTPUTS, "mono", 0.50);
 }
 
-void stella8085_state::dicemstr(machine_config &config)
+void stella8085_state::board_4109(machine_config &config)
 {
 	mainboard(config, 10.240_MHz_XTAL / 2); // CPU divider not verified
 	m_maincpu->set_irq_acknowledge_callback(FUNC(stella8085_state::legacy_sound_irq_ack));
 	m_maincpu->set_addrmap(AS_PROGRAM, &stella8085_state::large_program_map);
+	m_maincpu->set_addrmap(AS_IO, &stella8085_state::io_4109_map);
 
 	NVRAM(config, "nvram", nvram_device::DEFAULT_ALL_0);
 
@@ -1075,6 +1405,81 @@ void stella8085_state::dicemstr(machine_config &config)
 	SPEAKER(config, "mono").front_center();
 	BEEP(config, m_beep)
 		.add_route(ALL_OUTPUTS, "mono", 0.50);
+}
+
+void stella8085_state::doppelpot(machine_config &config)
+{
+	board_4087(config);
+	coded_wheels(config);
+}
+
+void stella8085_state::herzas(machine_config &config)
+{
+	board_4087(config);
+	card_wheels(config, 5);
+}
+
+void stella8085_state::sesam(machine_config &config)
+{
+	board_4087(config);
+	phase_wheels(config, 12 * 4, stella_wheel_device::disc::DARK_MARK);
+}
+
+void stella8085_state::dicemstr(machine_config &config)
+{
+	board_4109(config);
+	phase_wheels(config, 24 * 8, stella_wheel_device::disc::LIGHT_MARK);
+	// Two more wheels with 60 * 8 steps are driven by P2.6 and P2.7. Their light barriers
+	// are multiplexed onto P1.0 and P1.1, which is not emulated.
+}
+
+void stella8085_state::juwel(machine_config &config)
+{
+	board_4109(config);
+	phase_wheels(config, 12 * 4, stella_wheel_device::disc::DARK_MARK);
+}
+
+void stella8085_state::kniffi(machine_config &config)
+{
+	board_4109(config);
+	card_wheels(config, 5);
+}
+
+void stella8085_state::macao(machine_config &config)
+{
+	board_4109(config);
+	phase_wheels(config, 24 * 8, stella_wheel_device::disc::LIGHT_MARK);
+}
+
+void stella8085_state::mastro(machine_config &config)
+{
+	board_4109(config);
+	phase_wheels(config, 30 * 8, stella_wheel_device::disc::LIGHT_MARK);
+}
+
+void stella8085_state::mmax(machine_config &config)
+{
+	board_4109(config);
+	card_wheels(config, 6);
+	m_uart->in_p1_callback().set(FUNC(stella8085_state::wheel_index_mux_r));
+}
+
+void stella8085_state::rasant(machine_config &config)
+{
+	board_4109(config);
+	phase_wheels(config, 24 * 8, stella_wheel_device::disc::SLOTTED);
+}
+
+void stella8085_state::superpro(machine_config &config)
+{
+	board_4109(config);
+	phase_wheels(config, 20 * 8, stella_wheel_device::disc::LIGHT_MARK);
+}
+
+void stella8085_state::treffasm(machine_config &config)
+{
+	board_4109(config);
+	m_maincpu->set_addrmap(AS_OPCODES, &stella8085_state::treffasm_opcodes_map);
 }
 
 void stella8085_state::excellent(machine_config &config)
@@ -1292,8 +1697,9 @@ ROM_END
 
 ROM_START( mtrio )
 	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00 )
-	ROM_LOAD( "mega_trio_f1_ic1.ice6", 0x0000, 0x8000, CRC(b8c2fc4c) SHA1(ddecd608286eb1f3efc6fccce8806a74ad7ce4b8))
-	ROM_LOAD( "mega_trio_f1_ic2.icd6", 0x8000, 0x8000, CRC(9d97fd8c) SHA1(c398610e14c33985a186ae816b759cfdd2b0c6fa))
+	// The labels are swapped: the reset vector is in "ic2", and the checksums at the end of "ic1" only match in this order
+	ROM_LOAD( "mega_trio_f1_ic1.ice6", 0x8000, 0x8000, CRC(b8c2fc4c) SHA1(ddecd608286eb1f3efc6fccce8806a74ad7ce4b8))
+	ROM_LOAD( "mega_trio_f1_ic2.icd6", 0x0000, 0x8000, CRC(9d97fd8c) SHA1(c398610e14c33985a186ae816b759cfdd2b0c6fa))
 ROM_END
 
 ROM_START( rasant )
@@ -1339,6 +1745,15 @@ ROM_START( superpro )
 	ROM_LOAD( "super_pro_f2_2.icd6", 0x8000, 0x8000, CRC(82802b74) SHA1(8e6ebc429d4e1ccfc5ed6a3bb6fb1747a6a7187a) )
 ROM_END
 
+// The CPU is in a potted module that changes the opcodes it fetches.
+ROM_START( treffasm )
+	ROM_REGION( 0x10000, "maincpu", 0 )
+	ROM_LOAD( "treff_as_medaille_1.ice6", 0x0000, 0x8000, CRC(053831b7) SHA1(d534a9a37d1556c366af523c397d1d5cf97b2a12) )
+	ROM_LOAD( "treff_as_medaille_2.icd6", 0x8000, 0x8000, CRC(c2576b97) SHA1(d4f3ca7d7565500b66366b04ef6395c20037b380) )
+
+	ROM_REGION( 0x10000, "opcodes", ROMREGION_ERASE00 )
+ROM_END
+
 ROM_START( v4assef1 )
 	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00 )
 	ROM_LOAD( "venus_4_asse_f1_i.ice6",  0x0000, 0x8000, CRC(29fd7f6a) SHA1(84a8f744e189f0645410c4b7ac36b65f30aa1cc9) )
@@ -1361,46 +1776,77 @@ ROM_START( vmulti )
 	ROM_LOAD( "venus_multi_6_2732.bin", 0x7000, 0x1000, CRC(09dd81e7) SHA1(35e9a96d913678a75851a9bf7e7349f93e337805) )
 ROM_END
 
+
+void stella8085_state::init_treffasm()
+{
+	// Opcode fetches go through a byte substitution. Bits 2, 5 and 7 are not changed.
+	// The table was found by comparing the program with the unencrypted Disc 2001 code
+	// that it shares. It is incomplete: the other bytes are passed through unchanged.
+	static constexpr std::pair<uint8_t, uint8_t> table[] = {
+		{ 0x00, 0x01 }, { 0x02, 0x11 }, { 0x0e, 0x5f }, { 0x1a, 0x1b }, { 0x1d, 0x5f }, { 0x20, 0x21 },
+		{ 0x25, 0x77 }, { 0x26, 0x77 }, { 0x28, 0x2b }, { 0x2c, 0x7d }, { 0x30, 0x21 }, { 0x32, 0x31 },
+		{ 0x39, 0x3a }, { 0x3b, 0x2b }, { 0x3f, 0x3e }, { 0x41, 0x01 }, { 0x46, 0x47 }, { 0x4e, 0x4f },
+		{ 0x56, 0x17 }, { 0x5e, 0x1f }, { 0x61, 0x21 }, { 0x6b, 0x2b }, { 0x6c, 0x7e }, { 0x78, 0x2a },
+		{ 0x79, 0x7a }, { 0x7a, 0x79 }, { 0x7c, 0x2f }, { 0x7d, 0x77 }, { 0x7f, 0x7c }, { 0x81, 0xc2 },
+		{ 0x82, 0xc2 }, { 0x87, 0x86 }, { 0x8b, 0x88 }, { 0x93, 0xc2 }, { 0x94, 0xd5 }, { 0x98, 0x8b },
+		{ 0xad, 0xbe }, { 0xb1, 0xb3 }, { 0xb2, 0xf3 }, { 0xb4, 0xf5 }, { 0xb7, 0xf5 }, { 0xc0, 0xd2 },
+		{ 0xc6, 0xd5 }, { 0xc9, 0xdb }, { 0xca, 0xdb }, { 0xd2, 0xc3 }, { 0xd3, 0xc3 }, { 0xda, 0xdb },
+		{ 0xe6, 0xf5 }, { 0xee, 0xfe }, { 0xef, 0xaf }, { 0xf0, 0xf3 }, { 0xf5, 0xb7 }, { 0xf8, 0xfb },
+		{ 0xfc, 0xaf } };
+
+	uint8_t substitute[0x100];
+	for (unsigned i = 0; i < 0x100; i++)
+		substitute[i] = i;
+	for (auto const &[encrypted, plain] : table)
+		substitute[encrypted] = plain;
+
+	uint8_t const *const rom = memregion("maincpu")->base();
+	uint8_t *const opcodes = memregion("opcodes")->base();
+	for (unsigned i = 0; i < 0x10000; i++)
+		opcodes[i] = substitute[rom[i]];
+}
+
 } // anonymous namespace
 
 GAMEL( 1982, excellnt,        0, excellent, servicem, stella8085_state, empty_init, ROT0, "ADP",    "Excellent",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1983, bahia,           0, excellent, bahia,    stella8085_state, empty_init, ROT0, "ADP",    "Bahia",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_bahia )
 GAMEL( 1984, disc,            0, excellent, disc2000, stella8085_state, empty_init, ROT0, "ADP",    "Disc",              MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1985, dpplstrt,        0, excellent, servicem, stella8085_state, empty_init, ROT0, "Nova",   "Doppelstart",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1986, discoly,         0, excellent, disc,     stella8085_state, empty_init, ROT0, "ADP",    "Disc Olympia",      MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
+GAMEL( 1985, dpplstrt,        0, excellent, disc2000, stella8085_state, empty_init, ROT0, "Nova",   "Doppelstart",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1986, discoly,         0, excellent, disc2000, stella8085_state, empty_init, ROT0, "ADP",    "Disc Olympia",      MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
 GAMEL( 1986, dpplpot,         0, doppelpot, disc2000, stella8085_state, empty_init, ROT0, "Nova",   "Doppelpot",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
 GAMEL( 1986, elitdisc,        0, doppelpot, elitdisc, stella8085_state, empty_init, ROT0, "ADP",    "Elite Disc",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
-GAMEL( 1986, sjackpot,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "Nova",   "Super Jackpot",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1986, vmulti,          0, excellent, disc,     stella8085_state, empty_init, ROT0, "Venus",  "Multi",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1986, sjackpot,        0, doppelpot, disc2000, stella8085_state, empty_init, ROT0, "Nova",   "Super Jackpot",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1986, vmulti,          0, excellent, disc2000, stella8085_state, empty_init, ROT0, "Venus",  "Multi",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1987, disc2000,        0, doppelpot, disc2000, stella8085_state, empty_init, ROT0, "ADP",    "Disc 2000",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
 GAMEL( 1987, disc2001,        0, doppelpot, disc2000, stella8085_state, empty_init, ROT0, "ADP",    "Disc 2001",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
-GAMEL( 1987, fullhous,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "Merkur", "Full House",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1987, herzas,   herzasf1, doppelpot, servicem, stella8085_state, empty_init, ROT0, "ADP",    "Herz As",           MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1987, herzasf8, herzasf1, doppelpot, servicem, stella8085_state, empty_init, ROT0, "ADP",    "Herz As (F8)",      MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1987, herzasf1,        0, doppelpot, servicem, stella8085_state, empty_init, ROT0, "ADP",    "Herz As (F10)",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1987, kniffi,          0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "Nova",   "Kniffi",            MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
-GAMEL( 1987, rasant,          0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "Venus",  "Rasant",            MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1987, sesam,           0, doppelpot, disc2000, stella8085_state, empty_init, ROT0, "Merkur", "Sesam",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
-GAMEL( 1987, sprmlti,  sprmltib, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "Venus",  "Super Multi",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1987, sprmltib,        0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "Venus",  "Super Multi (DOB)", MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1988, extrbltt,        0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "ADP",    "Extrablatt",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1988, juwel,           0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "ADP",    "Juwel",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1988, mastro,          0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "ADP",    "Astro (Merkur)",    MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1988, sherzas,         0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "Merkur", "Super Herz As",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1987, fullhous,        0, herzas,    herzas,   stella8085_state, empty_init, ROT0, "Merkur", "Full House",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1987, herzas,   herzasf1, herzas,    herzas,   stella8085_state, empty_init, ROT0, "ADP",    "Herz As",           MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1987, herzasf8, herzasf1, herzas,    herzas,   stella8085_state, empty_init, ROT0, "ADP",    "Herz As (F8)",      MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1987, herzasf1,        0, herzas,    herzas,   stella8085_state, empty_init, ROT0, "ADP",    "Herz As (F10)",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1987, kniffi,          0, kniffi,    kniffi,   stella8085_state, empty_init, ROT0, "Nova",   "Kniffi",            MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
+GAMEL( 1987, rasant,          0, rasant,    juwel,    stella8085_state, empty_init, ROT0, "Venus",  "Rasant",            MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1987, sesam,           0, sesam,     sesam,    stella8085_state, empty_init, ROT0, "Merkur", "Sesam",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
+GAMEL( 1987, sprmlti,  sprmltib, macao,     juwel,    stella8085_state, empty_init, ROT0, "Venus",  "Super Multi",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1987, sprmltib,        0, macao,     juwel,    stella8085_state, empty_init, ROT0, "Venus",  "Super Multi (DOB)", MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1988, extrbltt,        0, kniffi,    extrbltt, stella8085_state, empty_init, ROT0, "ADP",    "Extrablatt",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1988, juwel,           0, juwel,     juwel,    stella8085_state, empty_init, ROT0, "ADP",    "Juwel",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1988, mastro,          0, mastro,    juwel,    stella8085_state, empty_init, ROT0, "ADP",    "Astro (Merkur)",    MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1988, sherzas,         0, kniffi,    sherzas,  stella8085_state, empty_init, ROT0, "Merkur", "Super Herz As",     MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1989, disc3000,        0, doppelpot, disc,     stella8085_state, empty_init, ROT0, "ADP",    "Disc 3000",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
-GAMEL( 1989, disciip,         0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "ADP",    "Disc II Plus",      MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1989, discryl,  discrylb, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "ADP",    "Disc Royal",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
-GAMEL( 1989, discrylb,        0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "ADP",    "Disc Royal (DOB)",  MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
-GAMEL( 1989, mas,             0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "MEGA",   "As",                MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1990, v4assef1, v4assef2, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "Venus",  "4 Asse (F1)",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1990, v4assef2,        0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "Venus",  "4 Asse (F2)",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1991, macao,           0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "MEGA",   "Macao",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1989, disciip,         0, juwel,     mclub,    stella8085_state, empty_init, ROT0, "ADP",    "Disc II Plus",      MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1989, discryl,  discrylb, juwel,     mclub,    stella8085_state, empty_init, ROT0, "ADP",    "Disc Royal",        MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
+GAMEL( 1989, discrylb,        0, juwel,     mclub,    stella8085_state, empty_init, ROT0, "ADP",    "Disc Royal (DOB)",  MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_disc2000 )
+GAMEL( 1989, mas,             0, juwel,     mclub,    stella8085_state, empty_init, ROT0, "MEGA",   "As",                MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1990, v4assef1, v4assef2, kniffi,    mclub,    stella8085_state, empty_init, ROT0, "Venus",  "4 Asse (F1)",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1990, v4assef2,        0, kniffi,    mclub,    stella8085_state, empty_init, ROT0, "Venus",  "4 Asse (F2)",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1991, macao,           0, macao,     mclub,    stella8085_state, empty_init, ROT0, "MEGA",   "Macao",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1991, mbistro,         0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "MEGA",   "Bistro",            MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1991, mclub,           0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "Merkur", "Club",              MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1991, superpro,        0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "Merkur", "Super Pro",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1992, m21point,        0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "MEGA",   "21 Point",          MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1991, mclub,           0, juwel,     mclub,    stella8085_state, empty_init, ROT0, "Merkur", "Club",              MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1991, treffasm,        0, treffasm,  servicem, stella8085_state, init_treffasm, ROT0, "Merkur", "Treff As (Medaille)", MACHINE_UNEMULATED_PROTECTION | MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1991, superpro,        0, superpro,  mclub,    stella8085_state, empty_init, ROT0, "Merkur", "Super Pro",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1992, m21point,        0, juwel,     m21point, stella8085_state, empty_init, ROT0, "MEGA",   "21 Point",          MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1992, karoas,          0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "ADP",    "Karo As",           MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1992, mmax,            0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "MEGA",   "Max",               MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1992, mtrio,           0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "MEGA",   "Trio",              MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1992, mmax,            0, mmax,      mmax,     stella8085_state, empty_init, ROT0, "MEGA",   "Max",               MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1992, mtrio,           0, juwel,     mclub,    stella8085_state, empty_init, ROT0, "MEGA",   "Trio",              MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 // 'STELLA DICE MASTER F2' and 'COPYRIGHT BY ADP LUEBBECKE GERMANY 1993' in ROM
-GAMEL( 1993, dicemstr,        0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "Stella", "Dice Master",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1993, dicemstr,        0, dicemstr,  mclub,    stella8085_state, empty_init, ROT0, "Stella", "Dice Master",       MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
