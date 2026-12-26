@@ -107,7 +107,7 @@ uint8_t stella_payout_device::eject_w(uint8_t data)
 	m_ejectors = data & 0x0f;
 	for (unsigned channel = 0; channel < std::size(m_timer); ++channel)
 		if (BIT(rising, channel) && !m_timer[channel]->enabled())
-			m_timer[channel]->adjust(attotime::from_msec(40), channel);
+			m_timer[channel]->adjust(attotime::from_msec(10), channel); // MEGA 21 Point waits less than 20 ms
 
 	return rising;
 }
@@ -129,6 +129,7 @@ public:
 	{
 		LIGHT_MARK, // one opening at the index position
 		DARK_MARK,  // one flag at the index position
+		NARROW_MARK, // one flag that is only one step wide
 		SLOTTED     // an opening every eight steps, with a wider one at the index position
 	};
 
@@ -204,7 +205,9 @@ int stella_wheel_device::index_r() const
 	switch (m_disc)
 	{
 	case disc::DARK_MARK:
-		return m_pos < 1 || m_pos > 3;
+		return m_pos >= 3;
+	case disc::NARROW_MARK:
+		return m_pos != 0;
 	case disc::SLOTTED:
 		return (m_pos % 8) < ((m_pos < 8) ? 6 : 2);
 	default:
@@ -342,6 +345,8 @@ private:
 	uint8_t wheel_index_mux_r();
 	void wheel_phase_w(uint8_t data);
 	void wheel_phase5_w(uint8_t data);
+	void sesam_motor_w(uint8_t data);
+	void sesam_motor5_w(uint8_t data);
 	void wheel_step_w(uint8_t data);
 
 	// coin acceptor
@@ -597,6 +602,18 @@ void stella8085_state::wheel_phase_w(uint8_t data)
 void stella8085_state::wheel_phase5_w(uint8_t data)
 {
 	m_wheel[4]->phase_w(BIT(data, 4, 2));
+}
+
+void stella8085_state::sesam_motor_w(uint8_t data)
+{
+	for (unsigned n = 0; n < 3; n++)
+		m_wheel[n]->phase_w(BIT(data, n * 2, 2));
+	m_wheel[3]->step_w(BIT(data, 6));
+}
+
+void stella8085_state::sesam_motor5_w(uint8_t data)
+{
+	m_wheel[4]->step_w(BIT(data, 4));
 }
 
 void stella8085_state::wheel_step_w(uint8_t data)
@@ -1439,7 +1456,19 @@ void stella8085_state::herzas(machine_config &config)
 void stella8085_state::sesam(machine_config &config)
 {
 	board_4087(config);
-	phase_wheels(config, 12 * 4, stella_wheel_device::disc::DARK_MARK);
+	// The program finds the index by counting the timer ticks while the barrier is dark,
+	// within each group of four steps. A flag that is wider than one step is seen twice.
+	for (unsigned n = 0; n < 3; n++)
+		STELLA_WHEEL(config, m_wheel[n], 12 * 4, stella_wheel_device::disc::NARROW_MARK);
+
+	// Two more motors with a single step line each. The program searches up to 1536
+	// steps for a mark shorter than 128 steps, so the step count is a guess.
+	for (unsigned n = 3; n < 5; n++)
+		STELLA_WHEEL(config, m_wheel[n], 60 * 8, stella_wheel_device::disc::DARK_MARK);
+
+	m_uart->in_p1_callback().set(FUNC(stella8085_state::wheel_index_r));
+	m_uart->out_p1_callback().set(FUNC(stella8085_state::sesam_motor5_w));
+	m_uart->out_p2_callback().set(FUNC(stella8085_state::sesam_motor_w));
 }
 
 void stella8085_state::dicemstr(machine_config &config)
@@ -1625,10 +1654,11 @@ ROM_START( extrbltt )
 	ROM_LOAD( "extrablatt.icd6", 0x8000, 0x8000, CRC(5c0cb9bd) SHA1(673d5f8dec7ccce1c4f39dce6be1e9d1ed699047) )
 ROM_END
 
+// The sum of ICD6 does not match the one stored at 0x7ffa, and the program stops there.
 ROM_START( fullhous )
 	ROM_REGION( 0x10000, "maincpu", ROMREGION_ERASE00 )
 	ROM_LOAD( "merkur_full_house_ic1.ice6", 0x0000, 0x4000, CRC(4f984add) SHA1(5a31c96475fe12c4f19658133d97e6bf0536b776) )
-	ROM_LOAD( "merkur_full_house_ic2.icd6", 0x4000, 0x4000, CRC(c0f393a0) SHA1(fa16db49d44e813e68701eb77284d04903cf3ec7) )
+	ROM_LOAD( "merkur_full_house_ic2.icd6", 0x4000, 0x4000, BAD_DUMP CRC(c0f393a0) SHA1(fa16db49d44e813e68701eb77284d04903cf3ec7) )
 ROM_END
 
 ROM_START( herzas )
@@ -1658,6 +1688,7 @@ ROM_START( juwel )
 	ROM_LOAD( "juwel.icd6", 0x8000, 0x8000, CRC(a9ec9e36) SHA1(f7a2b5866988116e0bbeb8a120cae9083d651c5b) )
 ROM_END
 
+// The checksums match, but the opcodes are encrypted (the vectors start with 0xc2, not 0xc3).
 ROM_START( karoas )
 	ROM_REGION( 0x10000, "maincpu", 0 )
 	ROM_LOAD( "karoas.ice6", 0x0000, 0x8000, CRC(71c4c39d) SHA1(b188896838a788d5bfc7b18f1bb423a06fe5fcc6) )
