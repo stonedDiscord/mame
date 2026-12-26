@@ -20,6 +20,7 @@ TODO:
 
 #include "emu.h"
 
+#include "k005885.h"
 #include "konamipt.h"
 
 #include "cpu/m6809/m6809.h"
@@ -31,7 +32,6 @@ TODO:
 #include "emupal.h"
 #include "screen.h"
 #include "speaker.h"
-#include "tilemap.h"
 
 
 namespace {
@@ -41,64 +41,41 @@ class ddribble_state : public driver_device
 public:
 	ddribble_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
-		m_fg_videoram(*this, "fg_videoram"),
-		m_spriteram(*this, "spriteram_%u", 1U),
-		m_bg_videoram(*this, "bg_videoram"),
 		m_mainbank(*this, "mainbank"),
 		m_vlmbank(*this, "vlmbank"),
 		m_maincpu(*this, "maincpu"),
 		m_subcpu(*this, "subcpu"),
 		m_vlm(*this, "vlm"),
 		m_filter(*this, "filter%u", 1U),
-		m_gfxdecode(*this, "gfxdecode")
+		m_k005885(*this, "k005885_%u", 1U)
 	{ }
 
 	void ddribble(machine_config &config);
 
 protected:
 	virtual void machine_start() override ATTR_COLD;
-	virtual void machine_reset() override ATTR_COLD;
-	virtual void video_start() override ATTR_COLD;
 
 private:
 	// memory pointers
-	required_shared_ptr<uint8_t> m_fg_videoram;
-	required_shared_ptr_array<uint8_t, 2> m_spriteram;
-	required_shared_ptr<uint8_t> m_bg_videoram;
 	required_memory_bank m_mainbank;
 	required_memory_bank m_vlmbank;
-
-	// video-related
-	tilemap_t *m_fg_tilemap = nullptr;
-	tilemap_t *m_bg_tilemap = nullptr;
-	uint8_t m_vregs[2][5]{};
-	uint8_t m_charbank[2]{};
-
-	// misc
-	uint8_t  m_int_enable[2]{};
 
 	// devices
 	required_device<cpu_device> m_maincpu;
 	required_device<cpu_device> m_subcpu;
 	required_device<vlm5030_device> m_vlm;
 	required_device_array<filter_rc_device, 3> m_filter;
-	required_device<gfxdecode_device> m_gfxdecode;
+	required_device_array<k005885_device, 2> m_k005885;
 
 	void bankswitch_w(uint8_t data);
 	void coin_counter_w(uint8_t data);
-	template <uint8_t Which> void k005885_w(offs_t offset, uint8_t data);
-	void k005885_1_w(offs_t offset, uint8_t data);
-	void fg_videoram_w(offs_t offset, uint8_t data);
-	void bg_videoram_w(offs_t offset, uint8_t data);
 	uint8_t vlm5030_busy_r();
 	void vlm5030_ctrl_w(uint8_t data);
-	TILEMAP_MAPPER_MEMBER(tilemap_scan);
-	TILE_GET_INFO_MEMBER(get_fg_tile_info);
-	TILE_GET_INFO_MEMBER(get_bg_tile_info);
+	void fg_tile_callback(int attr, int &code, int &color);
+	void bg_tile_callback(int attr, int &code, int &color);
+	void sprite_callback(int &code, int &color);
 	void palette(palette_device &palette) const;
 	uint32_t screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
-	void vblank_irq(int state);
-	void draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect, uint8_t* source, int length, int gfxset, int flipscreen);
 	void maincpu_map(address_map &map) ATTR_COLD;
 	void subcpu_map(address_map &map) ATTR_COLD;
 	void audiocpu_map(address_map &map) ATTR_COLD;
@@ -122,179 +99,31 @@ void ddribble_state::palette(palette_device &palette) const
 }
 
 
-template <uint8_t Which>
-void ddribble_state::k005885_w(offs_t offset, uint8_t data) // TODO: K005885 should be device-ified
-{
-	switch (offset)
-	{
-		case 0x03:  // char bank selection
-			if ((data & 0x03) != m_charbank[Which])
-			{
-				m_charbank[Which] = data & 0x03;
-				Which ? m_bg_tilemap->mark_all_dirty() : m_fg_tilemap->mark_all_dirty();
-			}
-			break;
-		case 0x04:  // IRQ control, flipscreen
-			m_int_enable[Which] = data & 0x02;
-			break;
-	}
-	m_vregs[Which][offset] = data;
-}
-
 /***************************************************************************
 
-    Callbacks for the TileMap code
+    Callbacks for the K005885
+
+    ROM addressing is extended with external circuitry
 
 ***************************************************************************/
 
-TILEMAP_MAPPER_MEMBER(ddribble_state::tilemap_scan)
+void ddribble_state::fg_tile_callback(int attr, int &code, int &color)
 {
-	// logical (col,row) -> memory offset
-	return (col & 0x1f) + ((row & 0x1f) << 5) + ((col & 0x20) << 6);    // skip 0x400
+	// tile bank bit 0 is not used
+	code = (code & 0xbff) | (BIT(attr, 5) << 10);
+	color = 0;
 }
 
-TILE_GET_INFO_MEMBER(ddribble_state::get_fg_tile_info)
+void ddribble_state::bg_tile_callback(int attr, int &code, int &color)
 {
-	uint8_t const attr = m_fg_videoram[tile_index];
-	int const num = m_fg_videoram[tile_index + 0x400] + ((attr & 0xc0) << 2) + ((attr & 0x20) << 5) + ((m_charbank[0] & 2) << 10);
-	tileinfo.set(0,
-			num,
-			0,
-			TILE_FLIPYX((attr & 0x30) >> 4));
+	code = (code & 0x3ff) | (BIT(attr, 5) << 10) | ((code & 0xc00) << 1);
+	color = 0;
 }
 
-TILE_GET_INFO_MEMBER(ddribble_state::get_bg_tile_info)
+void ddribble_state::sprite_callback(int &code, int &color)
 {
-	uint8_t const attr = m_bg_videoram[tile_index];
-	int const num = m_bg_videoram[tile_index + 0x400] + ((attr & 0xc0) << 2) + ((attr & 0x20) << 5) + (m_charbank[1] << 11);
-	tileinfo.set(1,
-			num,
-			0,
-			TILE_FLIPYX((attr & 0x30) >> 4));
-}
-
-/***************************************************************************
-
-    Start the video hardware emulation.
-
-***************************************************************************/
-
-void ddribble_state::video_start()
-{
-	m_fg_tilemap = &machine().tilemap().create(*m_gfxdecode, tilemap_get_info_delegate(*this, FUNC(ddribble_state::get_fg_tile_info)), tilemap_mapper_delegate(*this, FUNC(ddribble_state::tilemap_scan)), 8, 8, 64, 32);
-	m_bg_tilemap = &machine().tilemap().create(*m_gfxdecode, tilemap_get_info_delegate(*this, FUNC(ddribble_state::get_bg_tile_info)), tilemap_mapper_delegate(*this, FUNC(ddribble_state::tilemap_scan)), 8, 8, 64, 32);
-
-	m_fg_tilemap->set_transparent_pen(0);
-}
-
-/***************************************************************************
-
-    Memory handlers
-
-***************************************************************************/
-
-void ddribble_state::fg_videoram_w(offs_t offset, uint8_t data)
-{
-	m_fg_videoram[offset] = data;
-	m_fg_tilemap->mark_tile_dirty(offset & 0xbff);
-}
-
-void ddribble_state::bg_videoram_w(offs_t offset, uint8_t data)
-{
-	m_bg_videoram[offset] = data;
-	m_bg_tilemap->mark_tile_dirty(offset & 0xbff);
-}
-
-/***************************************************************************
-
-    Double Dribble sprites
-
-Each sprite has 5 bytes:
-byte #0:    sprite number
-byte #1:
-    bits 0..2:  sprite bank #
-    bit 3:      not used?
-    bits 4..7:  sprite color
-byte #2:    y position
-byte #3:    x position
-byte #4:    attributes
-    bit 0:      x position (high bit)
-    bit 1:      ???
-    bits 2..4:  sprite size
-    bit 5:      flip x
-    bit 6:      flip y
-    bit 7:      unused?
-
-***************************************************************************/
-
-void ddribble_state::draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect, uint8_t* source, int length, int gfxset, int flipscreen)
-{
-	gfx_element *gfx = m_gfxdecode->gfx(gfxset);
-	const uint8_t *finish = source + length;
-
-	while (source < finish)
-	{
-		int number = source[0] | ((source[1] & 0x07) << 8);       // sprite number
-		int const attr = source[4];                               // attributes
-		int sx = source[3] | ((attr & 0x01) << 8);                // sprite X position
-		int sy = source[2];                                       // sprite Y position
-		int flipx = attr & 0x20;                                  // flip x
-		int flipy = attr & 0x40;                                  // flip y
-		int const color = (source[1] & 0xf0) >> 4;                // color
-		int width, height;
-
-		// sprites wrap back at the start after px 255
-		if (sx & 0x100)
-			sx -= 0x200;
-
-		if (flipscreen)
-		{
-			flipx = !flipx;
-			flipy = !flipy;
-			sx = 240 - sx;
-			sy = 240 - sy;
-
-			if ((attr & 0x1c) == 0x10)
-			{   // ???. needed for some sprites in flipped mode
-				sx -= 0x10;
-				sy -= 0x10;
-			}
-		}
-
-		switch (attr & 0x1c)
-		{
-			case 0x10:  // 32x32
-				width = height = 2; number &= (~3); break;
-			case 0x08:  // 16x32
-				width = 1; height = 2; number &= (~2); break;
-			case 0x04:  // 32x16
-				width = 2; height = 1; number &= (~1); break;
-			// the hardware allows more sprite sizes, but ddribble doesn't use them
-			default:    // 16x16
-				width = height = 1; break;
-		}
-
-		{
-			static const int x_offset[2] = { 0x00, 0x01 };
-			static const int y_offset[2] = { 0x00, 0x02 };
-
-			for (int y = 0; y < height; y++)
-			{
-				for (int x = 0; x < width; x++)
-				{
-					int const ex = flipx ? (width - 1 - x) : x;
-					int const ey = flipy ? (height - 1 - y) : y;
-
-					gfx->transpen(bitmap, cliprect,
-						(number) + x_offset[ex] + y_offset[ey],
-						color,
-						flipx, flipy,
-						sx + x * 16, sy + y * 16, 0);
-				}
-			}
-		}
-		source += 5;
-	}
+	// low bits of the code are only used for sprites smaller than 16x16, which are not used here
+	code |= BIT(code, 0) << 12;
 }
 
 /***************************************************************************
@@ -305,30 +134,11 @@ void ddribble_state::draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprec
 
 uint32_t ddribble_state::screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
 {
-	m_fg_tilemap->set_flip((m_vregs[0][4] & 0x08) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
-	m_bg_tilemap->set_flip((m_vregs[1][4] & 0x08) ? (TILEMAP_FLIPY | TILEMAP_FLIPX) : 0);
-
-	// set scroll registers
-	m_fg_tilemap->set_scrollx(0, m_vregs[0][1] | ((m_vregs[0][2] & 0x01) << 8));
-	m_bg_tilemap->set_scrollx(0, m_vregs[1][1] | ((m_vregs[1][2] & 0x01) << 8));
-	m_fg_tilemap->set_scrolly(0, m_vregs[0][0]);
-	m_bg_tilemap->set_scrolly(0, m_vregs[1][0]);
-
-	m_bg_tilemap->draw(screen, bitmap, cliprect, 0, 0);
-	draw_sprites(bitmap, cliprect, m_spriteram[0], 0x07d, 2, m_vregs[0][4] & 0x08);
-	draw_sprites(bitmap, cliprect, m_spriteram[1], 0x140, 3, m_vregs[1][4] & 0x08);
-	m_fg_tilemap->draw(screen, bitmap, cliprect, 0, 0);
+	m_k005885[1]->tilemap_draw(screen, bitmap, cliprect);
+	m_k005885[0]->sprites_draw(bitmap, cliprect);
+	m_k005885[1]->sprites_draw(bitmap, cliprect);
+	m_k005885[0]->tilemap_draw(screen, bitmap, cliprect, 0);
 	return 0;
-}
-
-
-void ddribble_state::vblank_irq(int state)
-{
-	if (state && m_int_enable[0])
-		m_maincpu->set_input_line(M6809_FIRQ_LINE, HOLD_LINE);
-
-	if (state && m_int_enable[1])
-		m_subcpu->set_input_line(M6809_FIRQ_LINE, HOLD_LINE);
 }
 
 
@@ -386,14 +196,14 @@ void ddribble_state::vlm5030_ctrl_w(uint8_t data)
 
 void ddribble_state::maincpu_map(address_map &map)
 {
-	map(0x0000, 0x0004).w(FUNC(ddribble_state::k005885_w<0>));                                              // video registers (005885 #1)
-	map(0x0800, 0x0804).w(FUNC(ddribble_state::k005885_w<1>));                                              // video registers (005885 #2)
+	map(0x0000, 0x005f).m(m_k005885[0], FUNC(k005885_device::regs_map));
+	map(0x0800, 0x085f).m(m_k005885[1], FUNC(k005885_device::regs_map));
 	map(0x1800, 0x187f).ram().w("palette", FUNC(palette_device::write_indirect)).share("palette");
-	map(0x2000, 0x2fff).ram().w(FUNC(ddribble_state::fg_videoram_w)).share(m_fg_videoram);   // Video RAM 1
-	map(0x3000, 0x3fff).ram().share(m_spriteram[0]);                             // Object RAM 1
+	map(0x2000, 0x2fff).m(m_k005885[0], FUNC(k005885_device::videoram_map));
+	map(0x3000, 0x3fff).m(m_k005885[0], FUNC(k005885_device::spriteram_map));
 	map(0x4000, 0x5fff).ram().share("sharedram");                                   // shared RAM with CPU #1
-	map(0x6000, 0x6fff).ram().w(FUNC(ddribble_state::bg_videoram_w)).share(m_bg_videoram);   // Video RAM 2
-	map(0x7000, 0x7fff).ram().share(m_spriteram[1]);                             // Object RAM 2
+	map(0x6000, 0x6fff).m(m_k005885[1], FUNC(k005885_device::videoram_map));
+	map(0x7000, 0x7fff).m(m_k005885[1], FUNC(k005885_device::spriteram_map));
 	map(0x8000, 0x8000).w(FUNC(ddribble_state::bankswitch_w));
 	map(0x8000, 0x9fff).bankr(m_mainbank);
 	map(0xa000, 0xffff).rom().region("maincpu", 0xa000);
@@ -487,24 +297,14 @@ static const gfx_layout charlayout =
 	32*8
 };
 
-static const gfx_layout spritelayout =
-{
-	16,16,
-	RGN_FRAC(1,2),
-	4,
-	{ 0, 1, 2, 3 },
-	{ 0*4, 1*4, 2*4, 3*4, 4*4, 5*4, 6*4, 7*4,
-			32*8+0*4, 32*8+1*4, 32*8+2*4, 32*8+3*4, 32*8+4*4, 32*8+5*4, 32*8+6*4, 32*8+7*4 },
-	{ 0*32, 1*32, 2*32, 3*32, 4*32, 5*32, 6*32, 7*32,
-			16*32, 17*32, 18*32, 19*32, 20*32, 21*32, 22*32, 23*32 },
-	32*32
-};
+static GFXDECODE_START( gfx_ddribble_1 )
+	GFXDECODE_ENTRY( "gfx1", 0x00000, charlayout, 48,  1 ) // tiles, colors 48-63
+	GFXDECODE_ENTRY( "gfx1", 0x20000, charlayout, 32,  1 ) // sprites, colors 32-47
+GFXDECODE_END
 
-static GFXDECODE_START( gfx_ddribble )
-	GFXDECODE_ENTRY( "gfx1", 0x00000, charlayout,    48,  1 )   // colors 48-63
-	GFXDECODE_ENTRY( "gfx2", 0x00000, charlayout,    16,  1 )   // colors 16-31
-	GFXDECODE_ENTRY( "gfx1", 0x20000, spritelayout,  32,  1 )   // colors 32-47
-	GFXDECODE_ENTRY( "gfx2", 0x40000, spritelayout,  64, 16 )   // colors  0-15 but using lookup table
+static GFXDECODE_START( gfx_ddribble_2 )
+	GFXDECODE_ENTRY( "gfx2", 0x00000, charlayout, 16,  1 ) // tiles, colors 16-31
+	GFXDECODE_ENTRY( "gfx2", 0x40000, charlayout, 64, 16 ) // sprites, colors 0-15 but using lookup table
 GFXDECODE_END
 
 
@@ -512,24 +312,6 @@ void ddribble_state::machine_start()
 {
 	m_mainbank->configure_entries(0, 8, memregion("maincpu")->base(), 0x2000);
 	m_vlmbank->configure_entries(0, 2, memregion("vlm")->base(), 0x10000);
-
-	save_item(NAME(m_int_enable));
-	save_item(NAME(m_vregs));
-	save_item(NAME(m_charbank));
-}
-
-void ddribble_state::machine_reset()
-{
-	for (int i = 0; i < 5; i++)
-	{
-		m_vregs[0][i] = 0;
-		m_vregs[1][i] = 0;
-	}
-
-	m_int_enable[0] = 0;
-	m_int_enable[1] = 0;
-	m_charbank[0] = 0;
-	m_charbank[1] = 0;
 }
 
 void ddribble_state::ddribble(machine_config &config)
@@ -550,17 +332,20 @@ void ddribble_state::ddribble(machine_config &config)
 
 	// video hardware
 	screen_device &screen(SCREEN(config, "screen"));
-	screen.set_refresh_hz(60);
-	screen.set_vblank_time(ATTOSECONDS_IN_USEC(0));
-	screen.set_size(32*8, 32*8);
-	screen.set_visarea(0*8, 32*8-1, 2*8, 30*8-1);
-/*  screen.set_size(64*8, 32*8);
-    screen.set_visarea(0*8, 64*8-1, 2*8, 30*8-1); */
+	screen.set_raw(XTAL(18'432'000) / 3, 384, 0, 256, 264, 16, 240);
 	screen.set_screen_update(FUNC(ddribble_state::screen_update));
 	screen.set_palette("palette");
-	screen.screen_vblank().set(FUNC(ddribble_state::vblank_irq));
 
-	GFXDECODE(config, m_gfxdecode, "palette", gfx_ddribble);
+	K005885(config, m_k005885[0], gfx_ddribble_1, "palette", "screen");
+	m_k005885[0]->set_irq_cb().set_inputline(m_maincpu, M6809_FIRQ_LINE);
+	m_k005885[0]->set_tile_callback(FUNC(ddribble_state::fg_tile_callback));
+	m_k005885[0]->set_sprite_callback(FUNC(ddribble_state::sprite_callback));
+
+	K005885(config, m_k005885[1], gfx_ddribble_2, "palette", "screen");
+	m_k005885[1]->set_irq_cb().set_inputline(m_subcpu, M6809_FIRQ_LINE);
+	m_k005885[1]->set_tile_callback(FUNC(ddribble_state::bg_tile_callback));
+	m_k005885[1]->set_sprite_callback(FUNC(ddribble_state::sprite_callback));
+
 	PALETTE(config, "palette", FUNC(ddribble_state::palette)).set_format(palette_device::xBGR_555, 64 + 256, 64);
 
 	// sound hardware

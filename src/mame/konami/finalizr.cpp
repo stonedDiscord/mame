@@ -14,13 +14,13 @@ TODO:
 
 #include "emu.h"
 
+#include "k005885.h"
 #include "konami1.h"
 #include "konamipt.h"
 
 #include "cpu/m6809/m6809.h"
 #include "cpu/mcs48/mcs48.h"
 #include "machine/gen_latch.h"
-#include "machine/timer.h"
 #include "machine/watchdog.h"
 #include "sound/dac.h"
 #include "sound/sn76496.h"
@@ -29,7 +29,6 @@ TODO:
 #include "emupal.h"
 #include "screen.h"
 #include "speaker.h"
-#include "tilemap.h"
 
 
 namespace {
@@ -41,57 +40,24 @@ public:
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
 		m_audiocpu(*this, "audiocpu"),
-		m_gfxdecode(*this, "gfxdecode"),
-		m_palette(*this, "palette"),
-		m_scroll(*this, "scroll"),
-		m_colorram(*this, "colorram%u", 1U),
-		m_videoram(*this, "videoram%u", 1U),
-		m_spriteram(*this, "spriteram%u", 1U)
+		m_k005885(*this, "k005885")
 	{ }
 
 	void finalizr(machine_config &config);
 	void finalizrb(machine_config &config);
 
-protected:
-	virtual void machine_start() override ATTR_COLD;
-	virtual void machine_reset() override ATTR_COLD;
-	virtual void video_start() override ATTR_COLD;
-
 private:
 	// devices
 	required_device<cpu_device> m_maincpu;
 	required_device<mcs48_cpu_device> m_audiocpu;
-	required_device<gfxdecode_device> m_gfxdecode;
-	required_device<palette_device> m_palette;
-
-	// memory pointers
-	required_shared_ptr<uint8_t> m_scroll;
-	required_shared_ptr_array<uint8_t, 2> m_colorram;
-	required_shared_ptr_array<uint8_t, 2> m_videoram;
-	required_shared_ptr_array<uint8_t, 2> m_spriteram;
-
-	// video-related
-	tilemap_t *m_fg_tilemap = nullptr;
-	tilemap_t *m_bg_tilemap = nullptr;
-	uint8_t m_spriterambank = 0U;
-	uint8_t m_charbank = 0U;
-
-	// misc
-	uint8_t m_nmi_enable = 0U;
-	uint8_t m_irq_enable = 0U;
+	required_device<k005885_device> m_k005885;
 
 	void coin_w(uint8_t data);
-	void flipscreen_w(uint8_t data);
 	void sound_irq_w(uint8_t data);
 	void sound_irqen_w(uint8_t data);
 	int bootleg_t1_r();
-	void videoctrl_w(uint8_t data);
-	TILE_GET_INFO_MEMBER(get_bg_tile_info);
-	TILE_GET_INFO_MEMBER(get_fg_tile_info);
 	void palette(palette_device &palette) const;
-	void draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect);
 	uint32_t screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
-	TIMER_DEVICE_CALLBACK_MEMBER(scanline);
 	void main_map(address_map &map) ATTR_COLD;
 	void sound_io_map(address_map &map) ATTR_COLD;
 };
@@ -176,172 +142,19 @@ void finalizr_state::palette(palette_device &palette) const
 	}
 }
 
-TILE_GET_INFO_MEMBER(finalizr_state::get_bg_tile_info)
-{
-	int const attr = m_colorram[0][tile_index];
-	int const code = m_videoram[0][tile_index] + ((attr & 0xc0) << 2) + (m_charbank << 10);
-	int const color = attr & 0x0f;
-	int const flags = TILE_FLIPYX((attr & 0x30) >> 4);
-
-	tileinfo.set(0, code, color, flags);
-}
-
-TILE_GET_INFO_MEMBER(finalizr_state::get_fg_tile_info)
-{
-	int const attr = m_colorram[1][tile_index];
-	int const code = m_videoram[1][tile_index] + ((attr & 0xc0) << 2);
-	int const color = attr & 0x0f;
-	int const flags = TILE_FLIPYX((attr & 0x30) >> 4);
-
-	tileinfo.set(0, code, color, flags);
-}
-
-void finalizr_state::video_start()
-{
-	m_bg_tilemap = &machine().tilemap().create(*m_gfxdecode, tilemap_get_info_delegate(*this, FUNC(finalizr_state::get_bg_tile_info)), TILEMAP_SCAN_ROWS, 8, 8, 32, 32);
-	m_fg_tilemap = &machine().tilemap().create(*m_gfxdecode, tilemap_get_info_delegate(*this, FUNC(finalizr_state::get_fg_tile_info)), TILEMAP_SCAN_ROWS, 8, 8, 32, 32);
-}
-
-
-
-/******************************************************************************/
-
-void finalizr_state::draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect)
-{
-	gfx_element *gfx1 = m_gfxdecode->gfx(1);
-	gfx_element *gfx2 = m_gfxdecode->gfx(2);
-
-	uint8_t const *sr = m_spriteram[m_spriterambank];
-
-	for (int offs = 0; offs <= m_spriteram[0].bytes() - 5; offs += 5)
-	{
-		int sx = 40 + 1 + sr[offs + 3] - ((sr[offs + 4] & 0x01) << 8);
-		int sy = sr[offs + 2];
-		int flipx = sr[offs + 4] & 0x20;
-		int flipy = sr[offs + 4] & 0x40;
-		int code = sr[offs] + ((sr[offs + 1] & 0x0f) << 8);
-		int const color = ((sr[offs + 1] & 0xf0) >> 4);
-		int const size = sr[offs + 4] & 0x1c;
-		//(sr[offs + 4] & 0x02) is used, meaning unknown
-
-		if (size >= 0x10)
-		{
-			// 32x32
-			if (flip_screen())
-			{
-				sx = 256 - sx;
-				sy = 224 - sy;
-				flipx = !flipx;
-				flipy = !flipy;
-			}
-
-			gfx1->transpen(bitmap, cliprect, code + 0, color, flipx, flipy, flipx ? sx + 16 : sx, flipy ? sy + 16 : sy, 0);
-			gfx1->transpen(bitmap, cliprect, code + 1, color, flipx, flipy, flipx ? sx : sx + 16, flipy ? sy + 16 : sy, 0);
-			gfx1->transpen(bitmap, cliprect, code + 2, color, flipx, flipy, flipx ? sx + 16: sx , flipy ? sy : sy + 16, 0);
-			gfx1->transpen(bitmap, cliprect, code + 3, color, flipx, flipy, flipx ? sx : sx + 16, flipy ? sy : sy + 16, 0);
-		}
-		else
-		{
-			if (flip_screen())
-			{
-				sx = ((size & 0x08) ? 280: 272) - sx;
-				sy = ((size & 0x04) ? 248: 240) - sy;
-				flipx = !flipx;
-				flipy = !flipy;
-			}
-
-			if (size == 0x00)
-			{
-				// 16x16
-				gfx1->transpen(bitmap, cliprect, code, color, flipx, flipy, sx, sy, 0);
-			}
-			else
-			{
-				code = ((code & 0x3ff) << 2) | ((code & 0xc00) >> 10);
-
-				if (size == 0x04)
-				{
-					// 16x8
-					gfx2->transpen(bitmap, cliprect, code &~1, color, flipx, flipy, flipx ? sx + 8 : sx, sy, 0);
-					gfx2->transpen(bitmap, cliprect, code | 1, color, flipx, flipy, flipx ? sx : sx + 8, sy, 0);
-				}
-				else if (size == 0x08)
-				{
-					// 8x16
-					gfx2->transpen(bitmap, cliprect, code &~2, color, flipx, flipy, sx, flipy ? sy + 8 : sy, 0);
-					gfx2->transpen(bitmap, cliprect, code | 2, color, flipx, flipy, sx, flipy ? sy : sy + 8, 0);
-				}
-				else if (size == 0x0c)
-				{
-					// 8x8
-					gfx2->transpen(bitmap, cliprect, code, color, flipx, flipy, sx, sy, 0);
-				}
-			}
-		}
-	}
-}
-
-
 uint32_t finalizr_state::screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
 {
-	m_bg_tilemap->mark_all_dirty();
-	m_fg_tilemap->mark_all_dirty();
-
-	m_bg_tilemap->set_scrollx(0, *m_scroll - 40);
-	m_bg_tilemap->draw(screen, bitmap, cliprect, 0, 0);
-
-	draw_sprites(bitmap, cliprect);
-
-	// draw top status region
-	const rectangle &visarea = screen.visible_area();
-	rectangle clip = cliprect;
-
-	if (flip_screen())
-	{
-		clip.min_x = visarea.max_x - 39;
-		clip.max_x = visarea.max_x;
-	}
-	else
-	{
-		clip.min_x = visarea.min_x;
-		clip.max_x = visarea.min_x + 39;
-	}
-
-	m_fg_tilemap->draw(screen, bitmap, clip & cliprect, 0, 0);
+	m_k005885->tilemap_draw(screen, bitmap, cliprect);
+	m_k005885->sprites_draw(bitmap, cliprect);
 
 	return 0;
 }
 
-TIMER_DEVICE_CALLBACK_MEMBER(finalizr_state::scanline)
-{
-	int const scanline = param;
-
-	if (scanline == 240 && m_irq_enable) // vblank irq
-		m_maincpu->set_input_line(M6809_IRQ_LINE, HOLD_LINE);
-	else if (((scanline % 32) == 0) && m_nmi_enable) // timer irq
-		m_maincpu->pulse_input_line(INPUT_LINE_NMI, attotime::zero);
-}
-
-
-void finalizr_state::videoctrl_w(uint8_t data)
-{
-	m_charbank = data & 3;
-	m_spriterambank = BIT(data, 3);
-	// other bits unknown
-}
 
 void finalizr_state::coin_w(uint8_t data)
 {
 	machine().bookkeeping().coin_counter_w(0, BIT(data, 0));
 	machine().bookkeeping().coin_counter_w(1, BIT(data, 1));
-}
-
-void finalizr_state::flipscreen_w(uint8_t data)
-{
-	m_nmi_enable = BIT(data, 0);
-	m_irq_enable = BIT(data, 1);
-
-	flip_screen_set(BIT(data, 3));
 }
 
 void finalizr_state::sound_irq_w(uint8_t data)
@@ -372,14 +185,7 @@ int finalizr_state::bootleg_t1_r()
 
 void finalizr_state::main_map(address_map &map)
 {
-	// Konami 005885
-	map(0x0000, 0x0000).nopw();
-	map(0x0001, 0x0001).writeonly().share(m_scroll);
-	map(0x0002, 0x0002).nopw();
-	map(0x0003, 0x0003).w(FUNC(finalizr_state::videoctrl_w));
-	map(0x0004, 0x0004).w(FUNC(finalizr_state::flipscreen_w));
-//  map(0x0020, 0x003f).writeonly().share(m_scroll);
-
+	map(0x0000, 0x005f).m(m_k005885, FUNC(k005885_device::regs_map));
 	map(0x0800, 0x0800).portr("DSW3");
 	map(0x0808, 0x0808).portr("DSW2");
 	map(0x0810, 0x0810).portr("SYSTEM");
@@ -392,14 +198,8 @@ void finalizr_state::main_map(address_map &map)
 	map(0x081b, 0x081b).nopw();        // Loads the snd command into the snd latch
 	map(0x081c, 0x081c).w(FUNC(finalizr_state::sound_irq_w)); // custom sound chip
 	map(0x081d, 0x081d).w("soundlatch", FUNC(generic_latch_8_device::write)); // custom sound chip
-	map(0x2000, 0x23ff).ram().share(m_colorram[0]);
-	map(0x2400, 0x27ff).ram().share(m_videoram[0]);
-	map(0x2800, 0x2bff).ram().share(m_colorram[1]);
-	map(0x2c00, 0x2fff).ram().share(m_videoram[1]);
-	map(0x3000, 0x31ff).ram().share(m_spriteram[0]);
-	map(0x3200, 0x37ff).ram();
-	map(0x3800, 0x39ff).ram().share(m_spriteram[1]);
-	map(0x3a00, 0x3fff).ram();
+	map(0x2000, 0x2fff).m(m_k005885, FUNC(k005885_device::videoram_map));
+	map(0x3000, 0x3fff).m(m_k005885, FUNC(k005885_device::spriteram_map));
 	map(0x4000, 0xffff).rom();
 }
 
@@ -480,34 +280,16 @@ INPUT_PORTS_END
 
 
 static GFXDECODE_START( gfx_finalizr )
-	GFXDECODE_ENTRY( "gfx1", 0, gfx_8x8x4_packed_msb,                   0, 16 )
-	GFXDECODE_ENTRY( "gfx1", 0, gfx_8x8x4_row_2x2_group_packed_msb, 16*16, 16 )
-	GFXDECODE_ENTRY( "gfx1", 0, gfx_8x8x4_packed_msb,               16*16, 16 )  // to handle 8x8 sprites
+	GFXDECODE_ENTRY( "gfx1", 0, gfx_8x8x4_packed_msb,     0, 16 ) // tiles
+	GFXDECODE_ENTRY( "gfx1", 0, gfx_8x8x4_packed_msb, 16*16, 16 ) // sprites
 GFXDECODE_END
 
-
-void finalizr_state::machine_start()
-{
-	save_item(NAME(m_spriterambank));
-	save_item(NAME(m_charbank));
-	save_item(NAME(m_nmi_enable));
-	save_item(NAME(m_irq_enable));
-}
-
-void finalizr_state::machine_reset()
-{
-	m_spriterambank = 0;
-	m_charbank = 0;
-	m_nmi_enable = 0;
-	m_irq_enable = 0;
-}
 
 void finalizr_state::finalizr(machine_config &config)
 {
 	// basic machine hardware
 	KONAMI1(config, m_maincpu, 18.432_MHz_XTAL / 12); // 1.536MHz
 	m_maincpu->set_addrmap(AS_PROGRAM, &finalizr_state::main_map);
-	TIMER(config, "scantimer").configure_scanline(FUNC(finalizr_state::scanline), "screen", 0, 1);
 
 	M58715(config, m_audiocpu, 18.432_MHz_XTAL / 3); // 6.144MHz
 	m_audiocpu->set_addrmap(AS_IO, &finalizr_state::sound_io_map);
@@ -520,10 +302,16 @@ void finalizr_state::finalizr(machine_config &config)
 	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_raw(18.432_MHz_XTAL / 3, 384, 0, 288, 264, 16, 240);
 	screen.set_screen_update(FUNC(finalizr_state::screen_update));
-	screen.set_palette(m_palette);
+	screen.set_palette("palette");
 
-	GFXDECODE(config, m_gfxdecode, m_palette, gfx_finalizr);
-	PALETTE(config, m_palette, FUNC(finalizr_state::palette), 2*16*16, 32);
+	K005885(config, m_k005885, gfx_finalizr, "palette", "screen");
+	m_k005885->set_irq_cb().set_inputline(m_maincpu, M6809_IRQ_LINE);
+	// FIRQ is also enabled by the game, but it's presumably not connected: the vector points to
+	// the IRQ handler, which doesn't preserve registers
+	m_k005885->set_nmi_cb().set_inputline(m_maincpu, INPUT_LINE_NMI);
+	m_k005885->set_sprite_dx(1);
+
+	PALETTE(config, "palette", FUNC(finalizr_state::palette), 2*16*16, 32);
 
 	// sound hardware
 	SPEAKER(config, "speaker").front_center();

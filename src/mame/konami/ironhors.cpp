@@ -24,6 +24,7 @@ Hsync is 15,56khz
 
 #include "emu.h"
 
+#include "k005885.h"
 #include "konamipt.h"
 
 #include "cpu/m6809/m6809.h"
@@ -59,16 +60,10 @@ public:
 		driver_device(mconfig, type, tag),
 		m_maincpu(*this, "maincpu"),
 		m_soundcpu(*this, "soundcpu"),
-		m_gfxdecode(*this, "gfxdecode"),
 		m_palette(*this, "palette"),
 		m_screen(*this, "screen"),
 		m_soundlatch(*this, "soundlatch"),
-		m_disc_ih(*this, "disc_ih"),
-		m_interrupt_enable(*this, "int_enable"),
-		m_scroll(*this, "scroll"),
-		m_colorram(*this, "colorram"),
-		m_videoram(*this, "videoram"),
-		m_spriteram(*this, "spriteram%u", 1U)
+		m_disc_ih(*this, "disc_ih")
 	{ }
 
 	void base(machine_config &config);
@@ -78,11 +73,7 @@ protected:
 	virtual void machine_reset() override ATTR_COLD;
 
 	void sh_irqtrigger_w(uint8_t data);
-	void videoram_w(offs_t offset, uint8_t data);
-	void colorram_w(offs_t offset, uint8_t data);
-	void charbank_w(uint8_t data);
 	void palettebank_w(uint8_t data);
-	void flipscreen_w(uint8_t data);
 	void filter_w(uint8_t data);
 
 	void palette(palette_device &palette) const;
@@ -90,11 +81,60 @@ protected:
 	// devices
 	required_device<cpu_device> m_maincpu;
 	required_device<cpu_device> m_soundcpu;
-	required_device<gfxdecode_device> m_gfxdecode;
 	required_device<palette_device> m_palette;
 	required_device<screen_device> m_screen;
 	required_device<generic_latch_8_device> m_soundlatch;
 	required_device<discrete_device> m_disc_ih;
+
+	// video-related
+	uint8_t m_palettebank = 0U;
+};
+
+class ironhors_state : public ironhors_base_state
+{
+public:
+	ironhors_state(const machine_config &mconfig, device_type type, const char *tag) :
+		ironhors_base_state(mconfig, type, tag),
+		m_k005885(*this, "k005885")
+	{ }
+
+	void ironhors(machine_config &config);
+
+private:
+	required_device<k005885_device> m_k005885;
+
+	uint32_t screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
+
+	void master_map(address_map &map) ATTR_COLD;
+	void slave_map(address_map &map) ATTR_COLD;
+	void slave_io_map(address_map &map) ATTR_COLD;
+
+	void tile_callback(int attr, int &code, int &color);
+	void sprite_callback(int &code, int &color);
+};
+
+class farwest_state : public ironhors_base_state
+{
+public:
+	farwest_state(const machine_config &mconfig, device_type type, const char *tag) :
+		ironhors_base_state(mconfig, type, tag),
+		m_gfxdecode(*this, "gfxdecode"),
+		m_interrupt_enable(*this, "int_enable"),
+		m_scroll(*this, "scroll"),
+		m_colorram(*this, "colorram"),
+		m_videoram(*this, "videoram"),
+		m_spriteram(*this, "spriteram%u", 1U)
+	{ }
+
+	void farwest(machine_config &config);
+
+protected:
+	virtual void machine_start() override ATTR_COLD;
+	virtual void machine_reset() override ATTR_COLD;
+	virtual void video_start() override ATTR_COLD;
+
+private:
+	required_device<gfxdecode_device> m_gfxdecode;
 
 	// memory pointers
 	required_shared_ptr<uint8_t> m_interrupt_enable;
@@ -105,50 +145,13 @@ protected:
 
 	// video-related
 	tilemap_t *m_bg_tilemap = nullptr;
-	uint8_t m_palettebank = 0U;
 	uint8_t m_charbank = 0U;
-	uint8_t m_spriterambank = 0U;
-};
 
-class ironhors_state : public ironhors_base_state
-{
-public:
-	ironhors_state(const machine_config &mconfig, device_type type, const char *tag) :
-		ironhors_base_state(mconfig, type, tag)
-	{ }
+	void videoram_w(offs_t offset, uint8_t data);
+	void colorram_w(offs_t offset, uint8_t data);
+	void charbank_w(uint8_t data);
+	void flipscreen_w(uint8_t data);
 
-	void ironhors(machine_config &config);
-
-protected:
-	virtual void video_start() override ATTR_COLD;
-
-private:
-	uint32_t screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
-
-	TIMER_DEVICE_CALLBACK_MEMBER(scanline_tick);
-
-	void master_map(address_map &map) ATTR_COLD;
-	void slave_map(address_map &map) ATTR_COLD;
-	void slave_io_map(address_map &map) ATTR_COLD;
-
-	void draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect);
-
-	TILE_GET_INFO_MEMBER(get_bg_tile_info);
-};
-
-class farwest_state : public ironhors_base_state
-{
-public:
-	farwest_state(const machine_config &mconfig, device_type type, const char *tag) :
-		ironhors_base_state(mconfig, type, tag)
-	{ }
-
-	void farwest(machine_config &config);
-
-protected:
-	virtual void video_start() override ATTR_COLD;
-
-private:
 	uint32_t screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
 
 	TIMER_DEVICE_CALLBACK_MEMBER(scanline_tick);
@@ -223,27 +226,25 @@ void ironhors_base_state::palette(palette_device &palette) const
 	}
 }
 
-void ironhors_base_state::videoram_w(offs_t offset, uint8_t data)
+void farwest_state::videoram_w(offs_t offset, uint8_t data)
 {
 	m_videoram[offset] = data;
 	m_bg_tilemap->mark_tile_dirty(offset);
 }
 
-void ironhors_base_state::colorram_w(offs_t offset, uint8_t data)
+void farwest_state::colorram_w(offs_t offset, uint8_t data)
 {
 	m_colorram[offset] = data;
 	m_bg_tilemap->mark_tile_dirty(offset);
 }
 
-void ironhors_base_state::charbank_w(uint8_t data)
+void farwest_state::charbank_w(uint8_t data)
 {
 	if (m_charbank != (data & 0x03))
 	{
 		m_charbank = data & 0x03;
 		machine().tilemap().mark_all_dirty();
 	}
-
-	m_spriterambank = data & 0x08;
 
 	// other bits unknown
 }
@@ -265,7 +266,7 @@ void ironhors_base_state::palettebank_w(uint8_t data)
 		LOGPALETTEBANK("palettebank_w %02x", data);
 }
 
-void ironhors_base_state::flipscreen_w(uint8_t data)
+void farwest_state::flipscreen_w(uint8_t data)
 {
 	if (flip_screen() != (~data & 0x08))
 	{
@@ -276,113 +277,22 @@ void ironhors_base_state::flipscreen_w(uint8_t data)
 	// other bits are used too, but unknown
 }
 
-TILE_GET_INFO_MEMBER(ironhors_state::get_bg_tile_info)
+void ironhors_state::tile_callback(int attr, int &code, int &color)
 {
-	int const code = m_videoram[tile_index] + ((m_colorram[tile_index] & 0x40) << 2) +
-			  ((m_colorram[tile_index] & 0x20) << 4) + (m_charbank << 10);
-	int const color = (m_colorram[tile_index] & 0x0f) + 16 * m_palettebank;
-	int const flags = ((m_colorram[tile_index] & 0x10) ? TILE_FLIPX : 0) |
-			  ((m_colorram[tile_index] & 0x20) ? TILE_FLIPY : 0);
-
-	tileinfo.set(0, code, color, flags);
+	// flip y is also used as an address bit
+	code = (code & ~0x200) | (BIT(attr, 5) << 9);
+	color |= m_palettebank << 4;
 }
 
-void ironhors_state::video_start()
+void ironhors_state::sprite_callback(int &code, int &color)
 {
-	m_bg_tilemap = &machine().tilemap().create(*m_gfxdecode, tilemap_get_info_delegate(*this, FUNC(ironhors_state::get_bg_tile_info)), TILEMAP_SCAN_ROWS, 8, 8, 32, 32);
-
-	m_bg_tilemap->set_scroll_rows(32);
-}
-
-void ironhors_state::draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect)
-{
-	int bank = m_spriterambank ? 0 : 1;
-	uint8_t *sr = m_spriteram[bank];
-
-	// note that it has 5 bytes per sprite
-	int end = m_spriteram[bank].bytes();
-	end -= end % 5;
-
-	for (int offs = 0; offs < end; offs += 5)
-	{
-		int sx = sr[offs + 3];
-		int sy = sr[offs + 2];
-		int flipx = sr[offs + 4] & 0x20;
-		int flipy = sr[offs + 4] & 0x40;
-		int const code = (sr[offs] << 2) + ((sr[offs + 1] & 0x03) << 10) + ((sr[offs + 1] & 0x0c) >> 2);
-		int const color = ((sr[offs + 1] & 0xf0) >> 4) + 16 * m_palettebank;
-	//  int mod = flip_screen() ? -8 : 8;
-
-		if (flip_screen())
-		{
-			sx = 240 - sx;
-			sy = 240 - sy;
-			flipx = !flipx;
-			flipy = !flipy;
-		}
-
-		switch (sr[offs + 4] & 0x0c)
-		{
-			case 0x00:  // 16x16
-				m_gfxdecode->gfx(1)->transpen(bitmap, cliprect,
-						code / 4,
-						color,
-						flipx, flipy,
-						sx, sy, 0);
-				break;
-
-			case 0x04:  // 16x8
-				{
-					if (flip_screen()) sy += 8; // this fixes the train wheels' position
-
-					m_gfxdecode->gfx(2)->transpen(bitmap, cliprect,
-							code & ~1,
-							color,
-							flipx, flipy,
-							flipx ? sx + 8 : sx, sy, 0);
-					m_gfxdecode->gfx(2)->transpen(bitmap, cliprect,
-							code | 1,
-							color,
-							flipx, flipy,
-							flipx ? sx : sx + 8, sy, 0);
-				}
-				break;
-
-			case 0x08:  // 8x16
-				{
-					m_gfxdecode->gfx(2)->transpen(bitmap, cliprect,
-							code & ~2,
-							color,
-							flipx, flipy,
-							sx, flipy ? sy + 8 : sy, 0);
-					m_gfxdecode->gfx(2)->transpen(bitmap, cliprect,
-							code | 2,
-							color,
-							flipx, flipy,
-							sx, flipy ? sy : sy + 8, 0);
-				}
-				break;
-
-			case 0x0c:  // 8x8
-				{
-					m_gfxdecode->gfx(2)->transpen(bitmap, cliprect,
-							code,
-							color,
-							flipx, flipy,
-							sx, sy, 0);
-				}
-				break;
-		}
-	}
+	color |= m_palettebank << 4;
 }
 
 uint32_t ironhors_state::screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
 {
-	for (int row = 0; row < 32; row++)
-		m_bg_tilemap->set_scrollx(row, m_scroll[row]);
-
-	m_bg_tilemap->draw(screen, bitmap, cliprect, 0, 0);
-	draw_sprites(bitmap, cliprect);
+	m_k005885->tilemap_draw(screen, bitmap, cliprect);
+	m_k005885->sprites_draw(bitmap, cliprect);
 	return 0;
 }
 
@@ -499,22 +409,6 @@ uint32_t farwest_state::screen_update(screen_device &screen, bitmap_ind16 &bitma
  *
  *************************************/
 
-TIMER_DEVICE_CALLBACK_MEMBER(ironhors_state::scanline_tick)
-{
-	int const scanline = param;
-
-	if (scanline == 240 && (m_screen->frame_number() & 1) == 0)
-	{
-		if (*m_interrupt_enable & 4)
-			m_maincpu->set_input_line(M6809_FIRQ_LINE, HOLD_LINE);
-	}
-	else if (((scanline+16) % 64) == 0)
-	{
-		if (*m_interrupt_enable & 1)
-			m_maincpu->pulse_input_line(INPUT_LINE_NMI, attotime::zero);
-	}
-}
-
 void ironhors_base_state::sh_irqtrigger_w(uint8_t data)
 {
 	m_soundcpu->set_input_line(0, HOLD_LINE); // Z80 IM1
@@ -535,32 +429,20 @@ void ironhors_base_state::filter_w(uint8_t data)
 
 void ironhors_state::master_map(address_map &map)
 {
-	// Konami 005885
-	map(0x0000, 0x0002).ram();
-	map(0x0003, 0x0003).ram().w(FUNC(ironhors_state::charbank_w));
-	map(0x0004, 0x0004).ram().share(m_interrupt_enable);
-	map(0x0005, 0x001f).ram();
-	map(0x0020, 0x003f).ram().share(m_scroll);
-	map(0x0040, 0x005f).ram();
-
+	map(0x0000, 0x005f).m(m_k005885, FUNC(k005885_device::regs_map));
 	map(0x0060, 0x00df).ram();
 	map(0x0800, 0x0800).w(m_soundlatch, FUNC(generic_latch_8_device::write));
 	map(0x0900, 0x0900).portr("DSW3").w(FUNC(ironhors_state::sh_irqtrigger_w));
 	map(0x0a00, 0x0a00).portr("DSW2").w(FUNC(ironhors_state::palettebank_w));
-	map(0x0b00, 0x0b00).portr("DSW1").w(FUNC(ironhors_state::flipscreen_w));
+	map(0x0b00, 0x0b00).portr("DSW1").nopw(); // bit 3 is flip screen, same as the 005885, other bits unknown
 	map(0x0b01, 0x0b01).portr("P2");
 	map(0x0b02, 0x0b02).portr("P1");
 	map(0x0b03, 0x0b03).portr("SYSTEM");
 	map(0x1800, 0x1800).nopw(); // ???
 	map(0x1a00, 0x1a01).nopw(); // ???
 	map(0x1c00, 0x1dff).nopw(); // ???
-	map(0x2000, 0x23ff).ram().w(FUNC(ironhors_state::colorram_w)).share(m_colorram);
-	map(0x2400, 0x27ff).ram().w(FUNC(ironhors_state::videoram_w)).share(m_videoram);
-	map(0x2800, 0x2fff).ram();
-	map(0x3000, 0x30ff).ram().share(m_spriteram[1]);
-	map(0x3100, 0x37ff).ram();
-	map(0x3800, 0x38ff).ram().share(m_spriteram[0]);
-	map(0x3900, 0x3fff).ram();
+	map(0x2000, 0x2fff).m(m_k005885, FUNC(k005885_device::videoram_map));
+	map(0x3000, 0x3fff).m(m_k005885, FUNC(k005885_device::spriteram_map));
 	map(0x4000, 0xffff).rom();
 }
 
@@ -693,23 +575,9 @@ INPUT_PORTS_END
  *
  *************************************/
 
-static const gfx_layout ironhors_spritelayout =
-{
-	16,16,
-	512,
-	4,
-	{ 0, 1, 2, 3 },
-	{ 0*4, 1*4, 2*4, 3*4, 4*4, 5*4, 6*4, 7*4,
-			32*8+0*4, 32*8+1*4, 32*8+2*4, 32*8+3*4, 32*8+4*4, 32*8+5*4, 32*8+6*4, 32*8+7*4 },
-	{ 0*32, 1*32, 2*32, 3*32, 4*32, 5*32, 6*32, 7*32,
-			16*32, 17*32, 18*32, 19*32, 20*32, 21*32, 22*32, 23*32 },
-	32*32
-};
-
 static GFXDECODE_START( gfx_ironhors )
-	GFXDECODE_ENTRY( "gfx", 0, gfx_8x8x4_packed_msb,        0, 16*8 )
-	GFXDECODE_ENTRY( "gfx", 0, ironhors_spritelayout, 16*8*16, 16*8 )
-	GFXDECODE_ENTRY( "gfx", 0, gfx_8x8x4_packed_msb,  16*8*16, 16*8 )  // to handle 8x8 sprites
+	GFXDECODE_ENTRY( "gfx", 0, gfx_8x8x4_packed_msb,       0, 16*8 ) // tiles
+	GFXDECODE_ENTRY( "gfx", 0, gfx_8x8x4_packed_msb, 16*8*16, 16*8 ) // sprites
 GFXDECODE_END
 
 
@@ -816,15 +684,25 @@ DISCRETE_SOUND_END
 void ironhors_base_state::machine_start()
 {
 	save_item(NAME(m_palettebank));
-	save_item(NAME(m_charbank));
-	save_item(NAME(m_spriterambank));
 }
 
 void ironhors_base_state::machine_reset()
 {
 	m_palettebank = 0;
+}
+
+void farwest_state::machine_start()
+{
+	ironhors_base_state::machine_start();
+
+	save_item(NAME(m_charbank));
+}
+
+void farwest_state::machine_reset()
+{
+	ironhors_base_state::machine_reset();
+
 	m_charbank = 0;
-	m_spriterambank = 0;
 }
 
 void ironhors_base_state::base(machine_config &config)
@@ -859,7 +737,6 @@ void ironhors_state::ironhors(machine_config &config)
 	base(config);
 
 	m_maincpu->set_addrmap(AS_PROGRAM, &ironhors_state::master_map);
-	TIMER(config, "scantimer").configure_scanline(FUNC(ironhors_state::scanline_tick), "screen", 0, 1);
 
 	Z80(config, m_soundcpu, 18.432_MHz_XTAL / 6); // 3.072 MHz
 	m_soundcpu->set_addrmap(AS_PROGRAM, &ironhors_state::slave_map);
@@ -867,7 +744,11 @@ void ironhors_state::ironhors(machine_config &config)
 
 	m_screen->set_screen_update(FUNC(ironhors_state::screen_update));
 
-	GFXDECODE(config, m_gfxdecode, m_palette, gfx_ironhors);
+	K005885(config, m_k005885, gfx_ironhors, m_palette, m_screen);
+	m_k005885->set_firq_cb().set_inputline(m_maincpu, M6809_FIRQ_LINE);
+	m_k005885->set_nmi_cb().set_inputline(m_maincpu, INPUT_LINE_NMI);
+	m_k005885->set_tile_callback(FUNC(ironhors_state::tile_callback));
+	m_k005885->set_sprite_callback(FUNC(ironhors_state::sprite_callback));
 }
 
 TIMER_DEVICE_CALLBACK_MEMBER(farwest_state::scanline_tick)
@@ -1013,8 +894,9 @@ ROM_END
  *
  *************************************/
 
+// the 005885 flip screen bit is set for normal orientation, hence ROT180
 // versions are taken from the letters on the program ROMs' labels
-GAME( 1986, ironhors,  0,        ironhors, ironhors, ironhors_state, empty_init, ROT0, "Konami",                    "Iron Horse (version K)",               MACHINE_SUPPORTS_SAVE )
-GAME( 1986, ironhorsh, ironhors, ironhors, ironhors, ironhors_state, empty_init, ROT0, "Konami",                    "Iron Horse (version H)",               MACHINE_SUPPORTS_SAVE )
-GAME( 1986, dairesya,  ironhors, ironhors, dairesya, ironhors_state, empty_init, ROT0, "Konami (Kawakusu license)", "Dai Ressya Goutou (Japan, version K)", MACHINE_SUPPORTS_SAVE )
-GAME( 1986, farwest,   ironhors, farwest,  ironhors, farwest_state,  empty_init, ROT0, "bootleg?",                  "Far West",                             MACHINE_NOT_WORKING | MACHINE_SUPPORTS_SAVE )
+GAME( 1986, ironhors,  0,        ironhors, ironhors, ironhors_state, empty_init, ROT180, "Konami",                    "Iron Horse (version K)",               MACHINE_SUPPORTS_SAVE )
+GAME( 1986, ironhorsh, ironhors, ironhors, ironhors, ironhors_state, empty_init, ROT180, "Konami",                    "Iron Horse (version H)",               MACHINE_SUPPORTS_SAVE )
+GAME( 1986, dairesya,  ironhors, ironhors, dairesya, ironhors_state, empty_init, ROT180, "Konami (Kawakusu license)", "Dai Ressya Goutou (Japan, version K)", MACHINE_SUPPORTS_SAVE )
+GAME( 1986, farwest,   ironhors, farwest,  ironhors, farwest_state,  empty_init, ROT0,   "bootleg?",                  "Far West",                             MACHINE_NOT_WORKING | MACHINE_SUPPORTS_SAVE )

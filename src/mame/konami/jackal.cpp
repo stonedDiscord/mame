@@ -15,10 +15,6 @@ Notes:
   turret rotation. The copyright year is also different, but this doesn't
   necessarily mean anything.
 
-TODO:
-- create a K005885 device shared with other drivers.
-
-
 Memory Map
 ----------
 
@@ -70,6 +66,7 @@ Address          Dir Data     Description
 
 #include "emu.h"
 
+#include "k005885.h"
 #include "konamipt.h"
 
 #include "cpu/m6809/m6809.h"
@@ -79,7 +76,6 @@ Address          Dir Data     Description
 #include "emupal.h"
 #include "screen.h"
 #include "speaker.h"
-#include "tilemap.h"
 
 
 // configurable logging
@@ -99,18 +95,14 @@ class jackal_state : public driver_device
 public:
 	jackal_state(const machine_config &mconfig, device_type type, const char *tag) :
 		driver_device(mconfig, type, tag),
-		m_videoctrl(*this, "videoctrl"),
-		m_videoram(*this, "videoram%u", 0U),
-		m_scrollram(*this, "scrollram%u", 0U, 0x40U, ENDIANNESS_BIG),
 		m_mainbank(*this, "mainbank"),
+		m_scrollview(*this, "scrollview"),
 		m_videoview(*this, "videoview"),
-		m_spritebank(*this, "spritebank"),
-		m_spriteram(*this, "spriteram%u", 0U, 0x1000U, ENDIANNESS_BIG),
-		m_scrollbank(*this, "scrollbank"),
+		m_spriteview(*this, "spriteview"),
 		m_dials(*this, "DIAL%u", 0U),
 		m_maincpu(*this, "maincpu"),
 		m_slavecpu(*this, "slave"),
-		m_gfxdecode(*this, "gfxdecode"),
+		m_k005885(*this, "k005885_%u", 1U),
 		m_palette(*this, "palette")
 	{ }
 
@@ -119,43 +111,28 @@ public:
 protected:
 	virtual void machine_start() override ATTR_COLD;
 	virtual void machine_reset() override ATTR_COLD;
-	virtual void video_start() override ATTR_COLD;
 
 private:
 	// memory pointers
-	required_shared_ptr<uint8_t> m_videoctrl;
-	required_shared_ptr_array<uint8_t, 2> m_videoram;
-	memory_share_array_creator<uint8_t, 2> m_scrollram;
 	required_memory_bank m_mainbank;
+	memory_view m_scrollview;
 	memory_view m_videoview;
-	required_memory_bank m_spritebank;
-	memory_share_array_creator<uint8_t, 2> m_spriteram;
-	required_memory_bank m_scrollbank;
+	memory_view m_spriteview;
 
-	// video-related
-	tilemap_t *m_bg_tilemap = nullptr;
-
-	// misc
-	uint8_t m_irq_enable = 0;
 	optional_ioport_array<2> m_dials;
 
 	// devices
 	required_device<cpu_device> m_maincpu;
 	required_device<cpu_device> m_slavecpu;
-	required_device<gfxdecode_device> m_gfxdecode;
+	required_device_array<k005885_device, 2> m_k005885;
 	required_device<palette_device> m_palette;
 
 	uint8_t rotary_r(offs_t offset);
-	void flipscreen_w(uint8_t data);
+	void k005885_ctrl_w(offs_t offset, uint8_t data);
 	void rambank_w(uint8_t data);
-	template <uint8_t Which> void voram_w(offs_t offset, uint8_t data);
-	TILE_GET_INFO_MEMBER(get_bg_tile_info);
+	void tile_callback(int attr, int &code, int &color);
 	void palette(palette_device &palette) const;
 	uint32_t screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
-	void vblank_irq(int state);
-	void draw_background(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect);
-	void draw_sprites_region(bitmap_ind16 &bitmap, const rectangle &cliprect, const uint8_t *sram, int length, int bank);
-	void draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect);
 	void main_map(address_map &map) ATTR_COLD;
 	void slave_map(address_map &map) ATTR_COLD;
 };
@@ -184,151 +161,19 @@ void jackal_state::palette(palette_device &palette) const
 	}
 }
 
-TILE_GET_INFO_MEMBER(jackal_state::get_bg_tile_info)
+void jackal_state::tile_callback(int attr, int &code, int &color)
 {
-	int const attr = m_videoram[0][tile_index];
-	int const code = m_videoram[0][0x400 + tile_index] + ((attr & 0xc0) << 2) + ((attr & 0x30) << 6);
-	int const color = 0; //attr & 0x0f;
-	int const flags = ((attr & 0x10) ? TILE_FLIPX : 0) | ((attr & 0x20) ? TILE_FLIPY : 0);
-
-	tileinfo.set(0, code, color, flags);
-}
-
-void jackal_state::video_start()
-{
-	m_bg_tilemap = &machine().tilemap().create(*m_gfxdecode, tilemap_get_info_delegate(*this, FUNC(jackal_state::get_bg_tile_info)), TILEMAP_SCAN_ROWS, 8, 8, 32, 32);
-
-	m_spritebank->configure_entry(0, m_spriteram[0]);
-	m_spritebank->configure_entry(1, m_spriteram[1]);
-
-	m_scrollbank->configure_entry(0, m_scrollram[0]);
-	m_scrollbank->configure_entry(1, m_scrollram[1]);
-}
-
-void jackal_state::draw_background(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
-{
-	m_bg_tilemap->set_scroll_rows(1);
-	m_bg_tilemap->set_scroll_cols(1);
-
-	m_bg_tilemap->set_scrolly(0, m_videoctrl[0]);
-	m_bg_tilemap->set_scrollx(0, m_videoctrl[1]);
-
-	if (m_videoctrl[2] & 0x02)
-	{
-		if (m_videoctrl[2] & 0x08)
-		{
-			m_bg_tilemap->set_scroll_rows(32);
-
-			for (int i = 0; i < 32; i++)
-				m_bg_tilemap->set_scrollx(i, m_scrollram[0][i]);
-		}
-
-		if (m_videoctrl[2] & 0x04)
-		{
-			m_bg_tilemap->set_scroll_cols(32);
-
-			for (int i = 0; i < 32; i++)
-				m_bg_tilemap->set_scrolly(i, m_scrollram[0][i]);
-		}
-	}
-
-	m_bg_tilemap->draw(screen, bitmap, cliprect, 0, 0);
-}
-
-#define DRAW_SPRITE(bank, code, sx, sy)  m_gfxdecode->gfx(bank)->transpen(bitmap, cliprect, code, color, flipx, flipy, sx, sy, 0);
-
-void jackal_state::draw_sprites_region(bitmap_ind16 &bitmap, const rectangle &cliprect, const uint8_t *sram, int length, int bank)
-{
-	for (int offs = 0; offs < length; offs += 5)
-	{
-		int const sn1 = sram[offs];
-		int const sn2 = sram[offs + 1];
-		int sy  = sram[offs + 2];
-		int sx  = sram[offs + 3];
-		int const attr = sram[offs + 4];
-		int flipx = attr & 0x20;
-		int flipy = attr & 0x40;
-		int const color = ((sn2 & 0xf0) >> 4);
-
-		if (attr & 0x01)
-			sx = sx - 256;
-		if (sy > 0xf0)
-			sy = sy - 256;
-
-		if (flip_screen())
-		{
-			sx = 240 - sx;
-			sy = 240 - sy;
-			flipx = !flipx;
-			flipy = !flipy;
-		}
-
-		if (attr & 0xc)    // half-size sprite
-		{
-			int const spritenum = sn1 * 4 + ((sn2 & (8 + 4)) >> 2) + ((sn2 & (2 + 1)) << 10);
-			int mod = -8;
-
-			if (flip_screen())
-			{
-				sx += 8;
-				sy -= 8;
-				mod = 8;
-			}
-
-			if ((attr & 0x0c) == 0x0c)
-			{
-				if (flip_screen()) sy += 16;
-				DRAW_SPRITE(bank + 1, spritenum, sx, sy)
-			}
-
-			if ((attr & 0x0c) == 0x08)
-			{
-				sy += 8;
-				DRAW_SPRITE(bank + 1, spritenum, sx, sy)
-				DRAW_SPRITE(bank + 1, spritenum - 2, sx, sy + mod)
-			}
-
-			if ((attr & 0x0c) == 0x04)
-			{
-				DRAW_SPRITE(bank + 1, spritenum, sx, sy)
-				DRAW_SPRITE(bank + 1, spritenum + 1, sx + mod, sy)
-			}
-		}
-		else
-		{
-			int const spritenum = sn1 + ((sn2 & 0x03) << 8);
-
-			if (attr & 0x10)
-			{
-				if (flip_screen())
-				{
-					sx -= 16;
-					sy -= 16;
-				}
-
-				DRAW_SPRITE(bank, spritenum, flipx ? sx + 16 : sx, flipy ? sy + 16 : sy)
-				DRAW_SPRITE(bank, spritenum + 1, flipx ? sx : sx + 16, flipy ? sy + 16 : sy)
-				DRAW_SPRITE(bank, spritenum + 2, flipx ? sx + 16 : sx, flipy ? sy : sy + 16)
-				DRAW_SPRITE(bank, spritenum + 3, flipx ? sx : sx + 16, flipy ? sy : sy + 16)
-			}
-			else
-			{
-				DRAW_SPRITE(bank, spritenum, sx, sy)
-			}
-		}
-	}
-}
-
-void jackal_state::draw_sprites(bitmap_ind16 &bitmap, const rectangle &cliprect)
-{
-	draw_sprites_region(bitmap, cliprect, &m_spriteram[1][BIT(m_videoctrl[0x03], 3) * 0x800], 0x0f5, 3);
-	draw_sprites_region(bitmap, cliprect, &m_spriteram[0][BIT(m_videoctrl[0x03], 3) * 0x800], 0x500, 1);
+	// flip bits are also used as address bits
+	code |= (attr & 0x30) << 6;
+	color = 0;
 }
 
 uint32_t jackal_state::screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
 {
-	draw_background(screen, bitmap, cliprect);
-	draw_sprites(bitmap, cliprect);
+	// the 1st chip draws the combined 8bpp tilemap
+	m_k005885[0]->tilemap_draw(screen, bitmap, cliprect);
+	m_k005885[1]->sprites_draw(bitmap, cliprect);
+	m_k005885[0]->sprites_draw(bitmap, cliprect);
 	return 0;
 }
 
@@ -344,10 +189,11 @@ uint8_t jackal_state::rotary_r(offs_t offset)
 	return (1 << m_dials[offset].read_safe(0x00)) ^ 0xff;
 }
 
-void jackal_state::flipscreen_w(uint8_t data)
+void jackal_state::k005885_ctrl_w(offs_t offset, uint8_t data)
 {
-	m_irq_enable = BIT(data, 1);
-	flip_screen_set(BIT(data, 3));
+	// registers of both chips are written at the same time
+	for (auto &chip : m_k005885)
+		chip->ctrl_w(offset, data);
 }
 
 void jackal_state::rambank_w(uint8_t data)
@@ -363,19 +209,10 @@ void jackal_state::rambank_w(uint8_t data)
 		machine().bookkeeping().coin_counter_w(1, data & 0x02);
 	}
 
-	m_spritebank->set_entry(BIT(data, 3));
-	m_scrollbank->set_entry(BIT(data, 4));
+	m_spriteview.select(BIT(data, 3));
+	m_scrollview.select(BIT(data, 4));
 	m_videoview.select(BIT(data, 4));
 	m_mainbank->set_entry(BIT(data, 5));
-}
-
-template <uint8_t Which>
-void jackal_state::voram_w(offs_t offset, uint8_t data)
-{
-	if ((offset & 0xf800) == 0)
-		m_bg_tilemap->mark_tile_dirty(offset & 0x3ff);
-
-	m_videoram[Which][offset] = data;
 }
 
 
@@ -387,8 +224,7 @@ void jackal_state::voram_w(offs_t offset, uint8_t data)
 
 void jackal_state::main_map(address_map &map)
 {
-	map(0x0000, 0x0003).ram().share(m_videoctrl);   // scroll + other things
-	map(0x0004, 0x0004).w(FUNC(jackal_state::flipscreen_w));
+	map(0x0000, 0x0004).r(m_k005885[0], FUNC(k005885_device::ctrl_r)).w(FUNC(jackal_state::k005885_ctrl_w));
 	map(0x0010, 0x0010).portr("DSW1");
 	map(0x0011, 0x0011).portr("IN1");
 	map(0x0012, 0x0012).portr("IN2");
@@ -397,12 +233,16 @@ void jackal_state::main_map(address_map &map)
 	map(0x0018, 0x0018).portr("DSW2");
 	map(0x0019, 0x0019).w("watchdog", FUNC(watchdog_timer_device::reset_w));
 	map(0x001c, 0x001c).w(FUNC(jackal_state::rambank_w));
-	map(0x0020, 0x005f).bankrw(m_scrollbank);      // MAIN   Z RAM,SUB    Z RAM
+	map(0x0020, 0x005f).view(m_scrollview);        // MAIN   Z RAM,SUB    Z RAM
+	m_scrollview[0](0x0020, 0x005f).rw(m_k005885[0], FUNC(k005885_device::scroll_r), FUNC(k005885_device::scroll_w));
+	m_scrollview[1](0x0020, 0x005f).rw(m_k005885[1], FUNC(k005885_device::scroll_r), FUNC(k005885_device::scroll_w));
 	map(0x0060, 0x1fff).ram().share("mainsub");    // M COMMON RAM,S COMMON RAM
-	map(0x2000, 0x2fff).view(m_videoview);
-	m_videoview[0](0x2000, 0x2fff).ram().share(m_videoram[0]).w(FUNC(jackal_state::voram_w<0>));   // MAIN V O RAM,SUB  V O RAM
-	m_videoview[1](0x2000, 0x2fff).ram().share(m_videoram[1]).w(FUNC(jackal_state::voram_w<1>));   // MAIN V O RAM,SUB  V O RAM
-	map(0x3000, 0x3fff).bankrw(m_spritebank);      // MAIN V O RAM,SUB  V O RAM
+	map(0x2000, 0x2fff).view(m_videoview);         // MAIN V O RAM,SUB  V O RAM
+	m_videoview[0](0x2000, 0x2fff).m(m_k005885[0], FUNC(k005885_device::videoram_map));
+	m_videoview[1](0x2000, 0x2fff).m(m_k005885[1], FUNC(k005885_device::videoram_map));
+	map(0x3000, 0x3fff).view(m_spriteview);        // MAIN V O RAM,SUB  V O RAM
+	m_spriteview[0](0x3000, 0x3fff).m(m_k005885[0], FUNC(k005885_device::spriteram_map));
+	m_spriteview[1](0x3000, 0x3fff).m(m_k005885[1], FUNC(k005885_device::spriteram_map));
 	map(0x4000, 0xbfff).bankr(m_mainbank);
 	map(0xc000, 0xffff).rom().region("maincpu", 0);
 }
@@ -505,19 +345,6 @@ static const gfx_layout charlayout =
 
 static const gfx_layout spritelayout =
 {
-	16, 16,
-	RGN_FRAC(1,4),
-	4,
-	{ 0, 1, 2, 3 },
-	{ 0*4, 1*4, 2*4, 3*4, 4*4, 5*4, 6*4, 7*4,
-			32*8+0*4, 32*8+1*4, 32*8+2*4, 32*8+3*4, 32*8+4*4, 32*8+5*4, 32*8+6*4, 32*8+7*4 },
-	{ 0*32, 1*32, 2*32, 3*32, 4*32, 5*32, 6*32, 7*32,
-			16*32, 17*32, 18*32, 19*32, 20*32, 21*32, 22*32, 23*32 },
-	32*32
-};
-
-static const gfx_layout spritelayout8 =
-{
 	8, 8,
 	RGN_FRAC(1,4),
 	4,
@@ -527,28 +354,15 @@ static const gfx_layout spritelayout8 =
 	32*8
 };
 
-static GFXDECODE_START( gfx_jackal )
-	GFXDECODE_ENTRY( "gfx", 0x00000, charlayout,        0,  1 )    // colors 256-511 without lookup
-	GFXDECODE_ENTRY( "gfx", 0x20000, spritelayout,  0x100, 16 )    // colors   0- 15 with lookup
-	GFXDECODE_ENTRY( "gfx", 0x20000, spritelayout8, 0x100, 16 )    // to handle 8x8 sprites
-	GFXDECODE_ENTRY( "gfx", 0x60000, spritelayout,  0x200, 16 )    // colors  16- 31 with lookup
-	GFXDECODE_ENTRY( "gfx", 0x60000, spritelayout8, 0x200, 16 )    // to handle 8x8 sprites
+static GFXDECODE_START( gfx_jackal_1 )
+	GFXDECODE_ENTRY( "gfx", 0x00000, charlayout,       0,  1 )    // colors 256-511 without lookup
+	GFXDECODE_ENTRY( "gfx", 0x20000, spritelayout, 0x100, 16 )    // colors   0- 15 with lookup
 GFXDECODE_END
 
-/*************************************
- *
- *  Interrupt generator
- *
- *************************************/
-
-void jackal_state::vblank_irq(int state)
-{
-	if (state && m_irq_enable)
-	{
-		m_maincpu->set_input_line(0, HOLD_LINE);
-		m_slavecpu->pulse_input_line(INPUT_LINE_NMI, attotime::zero);
-	}
-}
+static GFXDECODE_START( gfx_jackal_2 )
+	GFXDECODE_ENTRY( "gfx", 0x00000, charlayout,       0,  1 )    // merged with the 1st chip
+	GFXDECODE_ENTRY( "gfx", 0x60000, spritelayout, 0x200, 16 )    // colors  16- 31 with lookup
+GFXDECODE_END
 
 
 /*************************************
@@ -561,13 +375,13 @@ void jackal_state::machine_start()
 {
 	m_mainbank->configure_entries(0, 2, memregion("maincpu")->base() + 0x4000, 0x8000);
 	m_mainbank->set_entry(0);
-
-	save_item(NAME(m_irq_enable));
 }
 
 void jackal_state::machine_reset()
 {
-	m_irq_enable = 0;
+	m_scrollview.select(0);
+	m_videoview.select(0);
+	m_spriteview.select(0);
 }
 
 void jackal_state::jackal(machine_config &config)
@@ -585,15 +399,18 @@ void jackal_state::jackal(machine_config &config)
 
 	// video hardware
 	screen_device &screen(SCREEN(config, "screen"));
-	screen.set_refresh_hz(60);
-	screen.set_vblank_time(ATTOSECONDS_IN_USEC(0));
-	screen.set_size(32*8, 32*8);
-	screen.set_visarea(1*8, 31*8-1, 2*8, 30*8-1);
+	screen.set_raw(18.432_MHz_XTAL / 3, 384, 0+8, 256-8, 264, 16, 240);
 	screen.set_screen_update(FUNC(jackal_state::screen_update));
 	screen.set_palette(m_palette);
-	screen.screen_vblank().set(FUNC(jackal_state::vblank_irq));
 
-	GFXDECODE(config, m_gfxdecode, m_palette, gfx_jackal);
+	K005885(config, m_k005885[0], gfx_jackal_1, m_palette, "screen");
+	m_k005885[0]->set_irq_cb().set_inputline(m_maincpu, M6809_IRQ_LINE);
+	m_k005885[0]->set_irq_cb().append_inputline(m_slavecpu, INPUT_LINE_NMI);
+	m_k005885[0]->set_tile_callback(FUNC(jackal_state::tile_callback));
+
+	K005885(config, m_k005885[1], gfx_jackal_2, m_palette, "screen");
+	m_k005885[1]->set_tile_callback(FUNC(jackal_state::tile_callback));
+
 	PALETTE(config, m_palette, FUNC(jackal_state::palette));
 	m_palette->set_format(palette_device::xBGR_555, 0x300, 0x200);
 	m_palette->set_endianness(ENDIANNESS_LITTLE);
