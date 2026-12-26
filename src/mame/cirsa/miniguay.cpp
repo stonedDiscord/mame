@@ -10,7 +10,7 @@
     Main components:
     1 x 8085
     1 x AY-3-8910
-    1 x 8256A (MUART, unemulated)
+    1 x 8256A (MUART)
     2 x 8155
     2 x 8-dip banks (between AY and MUART)
     1 x 6.144MHz Osc
@@ -79,6 +79,7 @@ public:
 	miniguay_state(const machine_config &mconfig, device_type type, const char *tag)
 		: driver_device(mconfig, type, tag)
 		, m_maincpu(*this, "maincpu")
+		, m_muart(*this, "muart")
 		, m_psg(*this, "psg")
 		, m_psg_control(0)
 		, m_psg_data(0)
@@ -94,7 +95,8 @@ private:
 	u8 psg_db_r();
 	void psg_db_w(u8 data);
 
-	required_device<cpu_device> m_maincpu;
+	required_device<i8085a_cpu_device> m_maincpu;
+	required_device<i8256_device> m_muart;
 	required_device<ay8910_device> m_psg;
 
 	void main_map(address_map &map) ATTR_COLD;
@@ -133,11 +135,9 @@ void miniguay_state::main_map(address_map &map)
 {
 	map(0x0000, 0x7fff).rom().region("maincpu", 0);
 	map(0x8000, 0x87ff).ram();
-	map(0x9400, 0x940f).rw("muart1", FUNC(i8256_device::read), FUNC(i8256_device::write));
+	map(0x9400, 0x940f).mirror(0x2000).rw(m_muart, FUNC(i8256_device::read), FUNC(i8256_device::write));
 	map(0x9900, 0x9907).rw("i8155_1", FUNC(i8155_device::io_r), FUNC(i8155_device::io_w));
 	map(0x9d00, 0x9d07).rw("i8155_2", FUNC(i8155_device::io_r), FUNC(i8155_device::io_w));
-	map(0xb400, 0xb40f).rw("muart2", FUNC(i8256_device::read), FUNC(i8256_device::write));
-	map(0xb409, 0xb409).rw(FUNC(miniguay_state::psg_db_r), FUNC(miniguay_state::psg_db_w));
 	map(0xb900, 0xb907).rw("i8155_3", FUNC(i8155_device::io_r), FUNC(i8155_device::io_w));
 	map(0xbd00, 0xbd07).rw("i8155_4", FUNC(i8155_device::io_r), FUNC(i8155_device::io_w));
 	map(0xc000, 0xc000).w("watchdog", FUNC(watchdog_timer_device::reset_w));
@@ -178,11 +178,14 @@ void miniguay_state::miniguay(machine_config &config)
 	// basic machine hardware
 	I8085A(config, m_maincpu, 6.144_MHz_XTAL); // divider not verified
 	m_maincpu->set_addrmap(AS_PROGRAM, &miniguay_state::main_map);
+	m_maincpu->in_inta_func().set(m_muart, FUNC(i8256_device::inta_r));
 
 	WATCHDOG_TIMER(config, "watchdog");
 
-	I8256(config, "muart1", 6.144_MHz_XTAL / 2);
-	I8256(config, "muart2", 6.144_MHz_XTAL / 2);
+	I8256(config, m_muart, 6.144_MHz_XTAL / 2);
+	m_muart->int_callback().set_inputline(m_maincpu, I8085_INTR_LINE);
+	m_muart->in_p2_callback().set(FUNC(miniguay_state::psg_db_r));
+	m_muart->out_p2_callback().set(FUNC(miniguay_state::psg_db_w));
 
 	I8155(config, "i8155_1", 6.144_MHz_XTAL / 2); // divider not verified
 
