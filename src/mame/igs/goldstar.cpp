@@ -2579,7 +2579,7 @@ uint32_t unkch_state::screen_update_unkch(screen_device &screen, bitmap_rgb32 &b
 		{
 			for (int i = 0; i < 32; i++)
 			{
-				m_reel_tilemap[0]->set_scrolly(i, -0x08 /*m_reel_scroll[0][(i*2)+1]*/ );
+				m_reel_tilemap[0]->set_scrolly(i, -0x10 );  // m_reel_scroll[0][(i*2)+1]
 			//  m_reel_tilemap[1]->set_scrolly(i, m_reel_scroll[1][(i*2)+1]);
 			//  m_reel_tilemap[2]->set_scrolly(i, m_reel_scroll[2][(i*2)+1]);
 			}
@@ -14396,6 +14396,118 @@ static INPUT_PORTS_START( unkchx )
 INPUT_PORTS_END
 
 
+static INPUT_PORTS_START( scmaster )
+	PORT_INCLUDE( unkch_controls )
+
+//	PORT_MODIFY("IN0")
+//	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN3 ) PORT_IMPULSE(2) PORT_NAME("Coin C")
+
+	PORT_START("DSW1")  // $D015 (AY8910 Port A)
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW1:1")
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x02, 0x00, "Double-Up" )                 PORT_DIPLOCATION("DSW1:2")   // $1C6F -> $D0B1
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW1:3")
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x08, 0x00, "Double-Up Girls" )           PORT_DIPLOCATION("DSW1:4")   // $1C83 -> $D0B3
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW1:5")
+	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW1:6")
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW1:7")
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW1:8")
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
+	PORT_START("DSW2")  // $D016 (AY8910 Port B)
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:1")
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:2")
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:3")
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:4")
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:5")
+	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:6")
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:7")
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW2:8")
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
+	PORT_START("DSW3")  // $D017 (Port $0B)
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:1")
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:2")
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:3")
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:4")
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:5")
+	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:6")
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:7")
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW3:8")
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+
+	PORT_START("DSW4")  // $D018 (Port $0A)
+	PORT_DIPNAME( 0x01, 0x01, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW4:1")
+	PORT_DIPSETTING(    0x01, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x02, 0x02, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW4:2")
+	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW4:3")
+	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x08, 0x08, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW4:4")
+	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x10, 0x10, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW4:5")
+	PORT_DIPSETTING(    0x10, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x20, 0x20, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW4:6")
+	PORT_DIPSETTING(    0x20, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x40, 0x00, "Reel Stop Enable" )          PORT_DIPLOCATION("DSW4:7")   // $1D6D -> $D0D4 ($0BAE)
+	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )          PORT_DIPLOCATION("DSW4:8")
+	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
+	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+INPUT_PORTS_END
+
+
 static INPUT_PORTS_START( rolling )
 /*
   This will be placed in the game notes
@@ -14425,7 +14537,7 @@ static INPUT_PORTS_START( rolling )
 	PORT_START("IN1")
 	PORT_BIT( 0x01, IP_ACTIVE_LOW, IPT_GAMBLE_BOOK )    PORT_NAME("Bookkeeping Page / Girl Test")
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_GAMBLE_PAYOUT )
-	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_OTHER )          PORT_NAME("Hopper Sensor")
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_CUSTOM )        PORT_READ_LINE_DEVICE_MEMBER("tickets", FUNC(ticket_dispenser_device::line_r))
 	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_GAMBLE_KEYOUT )
 	PORT_BIT( 0x10, IP_ACTIVE_LOW, IPT_UNKNOWN )
 	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_SERVICE1 )
@@ -14439,9 +14551,9 @@ static INPUT_PORTS_START( rolling )
 	PORT_DIPNAME( 0x02, 0x00, "Double-Up Enable" )      PORT_DIPLOCATION("DSW1:2")  // var RAM $d0b1 
 	PORT_DIPSETTING(    0x02, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x04, 0x04, DEF_STR( Unknown ) )      PORT_DIPLOCATION("DSW1:3")
-	PORT_DIPSETTING(    0x04, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x04, 0x04, "Double-Up 7's" )         PORT_DIPLOCATION("DSW1:3")  // var RAM $d0b2 ($6cfa/$6d62)
+	PORT_DIPSETTING(    0x04, "Lose" )
+	PORT_DIPSETTING(    0x00, "Even" )
 	PORT_DIPNAME( 0x08, 0x08, "Double-Up Girls" )       PORT_DIPLOCATION("DSW1:4")  // var RAM $d0b3 ($6dee/$709d)
 	PORT_DIPSETTING(    0x08, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
@@ -14488,7 +14600,8 @@ static INPUT_PORTS_START( rolling )
 	PORT_DIPSETTING(    0x80, "8/16" )  // from former switch
 	PORT_DIPSETTING(    0x00, "1" )
 
-	PORT_START("DSW3")  // Coinage: var RAM $d0c0, Table: $617a-$6181 (Coin C)
+	PORT_START("DSW3")  // stored in $d017
+	// Coinage: var RAM $d0c0, Table: $617a-$6181 (Coin C)
 	PORT_DIPNAME( 0x07, 0x00, DEF_STR( Coinage ) )      PORT_DIPLOCATION("DSW3:1,2,3")
 	PORT_DIPSETTING(    0x00, "1 Coin/5 Credits" )      PORT_CONDITION("DSW3", 0x20, EQUALS, 0x00)
 	PORT_DIPSETTING(    0x01, "1 Coin/10 Credits" )     PORT_CONDITION("DSW3", 0x20, EQUALS, 0x00)
@@ -14517,9 +14630,9 @@ static INPUT_PORTS_START( rolling )
 	PORT_DIPNAME( 0x40, 0x40, DEF_STR( Unknown ) )      PORT_DIPLOCATION("DSW3:7")
 	PORT_DIPSETTING(    0x40, DEF_STR( Off ) )
 	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
-	PORT_DIPNAME( 0x80, 0x80, DEF_STR( Unknown ) )      PORT_DIPLOCATION("DSW3:8")
-	PORT_DIPSETTING(    0x80, DEF_STR( Off ) )
-	PORT_DIPSETTING(    0x00, DEF_STR( On ) )
+	PORT_DIPNAME( 0x80, 0x80, "Credit Limit Override" ) PORT_DIPLOCATION("DSW3:8")  // overwrites $d0c8 at $a86c (100000 / 10000)
+	PORT_DIPSETTING(    0x80, "100000" )
+	PORT_DIPSETTING(    0x00, "10000" )
 
 	PORT_START("DSW4")
 	PORT_DIPNAME( 0x07, 0x07, "Credit Limit" )              PORT_DIPLOCATION("DSW4:1,2,3")
@@ -18271,6 +18384,9 @@ void unkch_state::rolling(machine_config &config)
 
 	// video hardware
 	m_gfxdecode->set_info(gfx_rolling);
+
+	// payout hardware
+	TICKET_DISPENSER(config.replace(), m_ticket_dispenser, attotime::from_msec(50));
 }
 
 // Super Cherry Master bootleg hardware
@@ -28788,9 +28904,6 @@ ROM_END
   Super Cherry Master.
   Lacks of Dyna copyright. Maybe bootleg.
 
-  Not reels stop options.
-  Tried any input on the real hardware without luck.
-
 */
 ROM_START( scmaster )  // ver 1.1
 	ROM_REGION( 0x10000, "maincpu", 0 )
@@ -28814,7 +28927,25 @@ ROM_START( scmastera )  // ver 1.0
 	ROM_LOAD( "27c020.u41", 0x00000, 0x40000, CRC(ece34be2) SHA1(fdfaaffb12a7f6de6bf21b46ad50e845abc00734) )
 ROM_END
 
+/*
+  All these "unkch" have the following hardcoded,
+  when is suppossed to be set through DIP switches.
 
+  994D: 3E 50       ld   a,$50
+  994F: 32 B0 D0    ld   ($D0B0),a    ; max bet
+  9952: 3E 55       ld   a,$55
+  9954: 32 B1 D0    ld   ($D0B1),a    ; d-up enabled
+  9957: 3E 55       ld   a,$55
+  9959: 32 B2 D0    ld   ($D0B2),a    ; d-up 7's
+  995C: 3E 55       ld   a,$55
+  995E: 32 B3 D0    ld   ($D0B3),a    ; d-up girls enabled
+  9961: C3 8C 1C    jp   $1C8C
+
+  Put $d0b3 = 0 in middle of regular game, and once hit
+  the double-up feature, you can see a city picture
+  with the title "double-up", instead of girls.
+
+*/
 ROM_START( unkch1 )
 	ROM_REGION( 0x10000, "maincpu", 0 )
 	ROM_LOAD( "u6.bin",  0x00000, 0x10000, CRC(30309996) SHA1(290f35f587fdf78dcb4f09403c510deec533c9c2) )
@@ -36772,7 +36903,18 @@ void cmaster_state::init_cmtetrisb()
 void unkch_state::init_rolling()
 {
 	u8 *rom = memregion("maincpu")->base();
+
 	rom[0x1220] = 0xc9;  // ret (bypass NVRAM signature check that gets broken at $D000 during gameplay)
+
+	// Enabling Payout & Keyout below the Credit limit
+	rom[0x0193] = 0x5b;
+	rom[0x0419] = 0x5b;
+	rom[0x4b6b] = 0x03;
+	rom[0x01cd] = 0xc4;
+	rom[0x01d9] = 0xb8;
+	rom[0xad91] = 0x92;
+	rom[0xad9c] = 0x92;
+	rom[0x33be] = 0xc9;
 }
 
 
@@ -37216,10 +37358,10 @@ GAME( 2006, halltsk,     0,        nfm,      nfm,       cmaster_state,  init_tsk
 
 
 // Super Cherry Master sets...
-GAMEL( 1994, scmaster,    0,         unkch,    unkch4,    unkch_state,    init_unkch4,    ROT0, "bootleg", "Super Cherry Master (v1.1)",                                   0,    layout_unkch )
-GAMEL( 1994, scmastera,   scmaster,  unkch,    unkch4,    unkch_state,    init_unkch4,    ROT0, "bootleg", "Super Cherry Master (v1.0)",                                   0,    layout_unkch )
-GAMEL( 1994, animalhsb,   scmaster,  rolling,  unkch4,    unkch_state,    init_unkch4,    ROT0, "bootleg", "Animal House (set 3)",                                         0,    layout_unkch )
-GAMEL( 1994, animalhsc,   scmaster,  rolling,  unkch4,    unkch_state,    init_unkch4,    ROT0, "bootleg", "Animal House (set 4)",                                         0,    layout_unkch )
+GAMEL( 1994, scmaster,    0,         unkch,    scmaster,  unkch_state,    init_unkch4,    ROT0, "bootleg", "Super Cherry Master (v1.1)",                                   0,    layout_unkch )
+GAMEL( 1994, scmastera,   scmaster,  unkch,    scmaster,  unkch_state,    init_unkch4,    ROT0, "bootleg", "Super Cherry Master (v1.0)",                                   0,    layout_unkch )
+GAMEL( 1994, animalhsb,   scmaster,  rolling,  scmaster,  unkch_state,    init_unkch4,    ROT0, "bootleg", "Animal House (set 3)",                                         0,    layout_unkch )
+GAMEL( 1994, animalhsc,   scmaster,  rolling,  scmaster,  unkch_state,    init_unkch4,    ROT0, "bootleg", "Animal House (set 4)",                                         0,    layout_unkch )
 
 // these have 'cherry 1994' in the program roms, but also "Super Cherry / New Cherry Gold '99".
 // Probably hacks of a 1994 version of Super Cherry Master.
@@ -37231,7 +37373,7 @@ GAMEL( 1999, unkch4,      scmaster,  unkch,    unkch4,    unkch_state,    init_u
 GAMEL( 1996, cherry96,    0,         unkchx,   unkch5,    unkch_state,    init_unkch4,    ROT0, "bootleg", "New Cherry '96 (ver 3.7, 1997/01/04, bootleg)",                0,    layout_unkchx )
 GAMEL( 1996, cherry96a,   cherry96,  unkchx,   unkch5,    unkch_state,    init_unkch4,    ROT0, "bootleg", "New Cherry '96 (ver 3.2, 1996/06/01, bootleg)",                0,    layout_unkchx )
 
-GAMEL( 1998, rolling,     scmaster,  rolling,  rolling,   unkch_state,    init_rolling,   ROT0, "bootleg", "Rolling",                                                      MACHINE_NOT_WORKING,    layout_rolling )
+GAMEL( 1998, rolling,     scmaster,  rolling,  rolling,   unkch_state,    init_rolling,   ROT0, "bootleg", "Rolling",                                                      0,    layout_rolling )
 
 GAMEL( 1997, cmast97bl18, cmast97,   unkchx,   unkchx,    unkch_state,    empty_init,     ROT0, "bootleg", "Cherry Master '97 (v1.8, bootleg)",                            0,    layout_unkchx )
 GAMEL( 1997, cmast97bl16, cmast97,   unkchx,   unkchx,    unkch_state,    empty_init,     ROT0, "bootleg", "Cherry Master '97 (v1.6, bootleg)",                            0,    layout_unkchx )
