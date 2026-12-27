@@ -345,7 +345,7 @@ TIMER_CALLBACK_MEMBER(v25_common_device::serial_rx_callback)
 			m_sce[n] = m_rx_full[n] ? 1 : 0;
 			m_rxb[n] = m_rx_shift[n];
 			m_rx_full[n] = true;
-			m_pending_irq |= s_serial_irq[n][m_sce[n] ? 0 : 1];
+			m_pending_irq |= s_serial_irq[n][1] | (m_sce[n] ? s_serial_irq[n][0] : 0);
 		}
 		else
 			m_rx_timer[n]->adjust(serial_bit_time(n) / 2, n);
@@ -380,7 +380,9 @@ TIMER_CALLBACK_MEMBER(v25_common_device::serial_rx_callback)
 	m_sce[n] = error;
 	m_rx_count[n] = 0;
 
-	m_pending_irq |= s_serial_irq[n][error ? 0 : 1];
+	// The reception completion request is raised even for a bad byte, and stays pending
+	// behind the higher priority error interrupt (user's manual appendix C, Q&A 7.6).
+	m_pending_irq |= s_serial_irq[n][1] | (error ? s_serial_irq[n][0] : 0);
 }
 
 void v25_common_device::prefetch()
