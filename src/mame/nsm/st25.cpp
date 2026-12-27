@@ -62,7 +62,6 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
 #include "cpu/pic16_mid/pic16_mid.h"
 #include "cpu/pic16c5x/pic16c5x.h"
 #include "machine/mc68681.h"
-#include "machine/nvram.h"
 #include "machine/steppers.h"
 #include "machine/timekpr.h"
 #include "sound/okim6376.h"
@@ -330,7 +329,6 @@ public:
 	void st25_4(machine_config &config) ATTR_COLD;
 	void st25_3(machine_config &config) ATTR_COLD;
 	void multiclassic(machine_config &config) ATTR_COLD;
-	void coin_map(address_map &map) ATTR_COLD;
 
 protected:
 	virtual void machine_start() override ATTR_COLD;
@@ -376,6 +374,7 @@ private:
 	void program_map_st25(address_map &map) ATTR_COLD;
 	void program_map_st25_1(address_map &map) ATTR_COLD;
 	void program_map_st25_3(address_map &map) ATTR_COLD;
+	void coin_map(address_map &map) ATTR_COLD;
 
 	void sound_strobe_w(u8 data);
 	void p0_w(u8 data);
@@ -836,26 +835,22 @@ void st25_state::multiclassic(machine_config &config)
 	st25_3(config);
 
 	// The EMP sets BAUD to 15 at 218d. Assuming internal SCI clocking,
-	// 9,600 baud requires a 4.9152 MHz system clock. Address decoding is provisional.
-	tms370_device &coin(TMS370(config, "coin", 4.9152_MHz_XTAL));
+	// 9,600 baud requires a 4.9152 MHz system clock, a quarter of the crystal frequency.
+	// The exact part is unconfirmed, it was chosen to match the RAM and EEPROM the firmware uses.
+	tms370c256a_device &coin(TMS370C256A(config, "coin", 19.6608_MHz_XTAL));
 	coin.set_addrmap(AS_PROGRAM, &st25_state::coin_map);
 	auto &bus = *subdevice<nsm_bus_device>("nsm_bus");
 	bus.use_coin_firmware();
 	m_maincpu->txd_handler<1>().append(coin, FUNC(tms370_device::rxd_w));
 	coin.txd_handler().set(bus, FUNC(nsm_bus_device::coin_txd));
 	coin.port_e_in().set_ioport("EMP_E");
-	NVRAM(config, "coin_eeprom", nvram_device::DEFAULT_ALL_0);
 }
 
 void st25_state::coin_map(address_map &map)
 {
-	map(0x0000, 0x01ff).ram();
-	map(0x1000, 0x100f).ram();
-	map(0x1011, 0x104f).ram();
-	map(0x1060, 0x106f).ram();
-	map(0x1073, 0x107c).ram();
-	map(0x107f, 0x10ff).ram();
-	map(0x1f00, 0x1fff).ram().share("coin_eeprom");
+	// Address decoding is provisional.
+	map(0x1020, 0x102f).ram();
+	map(0x10c0, 0x10ff).ram();
 	map(0x2000, 0xffff).rom().region("coin", 0x2000);
 }
 
