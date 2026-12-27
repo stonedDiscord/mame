@@ -58,6 +58,7 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
 
 #include "bus/rs232/rs232.h"
 #include "cpu/nec/v25.h"
+#include "cpu/pic16_mid/pic16_mid.h"
 #include "cpu/pic16c5x/pic16c5x.h"
 #include "machine/mc68681.h"
 #include "machine/steppers.h"
@@ -303,6 +304,7 @@ public:
 
 	void st25_1(machine_config &config) ATTR_COLD;
 	void st25_2(machine_config &config) ATTR_COLD;
+	void st25_4(machine_config &config) ATTR_COLD;
 	void st25_3(machine_config &config) ATTR_COLD;
 
 protected:
@@ -315,7 +317,7 @@ private:
 	bool m_service_clock = true;
 	bool m_service_lower_bank = false;
 	required_device<v25_device> m_maincpu;
-	required_device<pic16c57_device> m_motorcpu;
+	optional_device<pic16c57_device> m_motorcpu;
 	required_region_ptr<u16> m_motorrom;
 	output_finder<2> m_motor_latch;
 	required_device_array<stepper_device, 3> m_reels;
@@ -635,8 +637,8 @@ INPUT_PORTS_END
 
 void st25_state::machine_start()
 {
-	m_motor_firmware = m_motorrom[0x07ff] != 0xffff;
-	if (m_motor_firmware)
+	m_motor_firmware = !m_motorcpu || m_motorrom[0x07ff] != 0xffff;
+	if (m_motorcpu && m_motor_firmware)
 		m_motorcpu->set_config(m_motorrom[0x0fff]);
 
 	save_item(NAME(m_service));
@@ -783,6 +785,32 @@ void st25_state::st25_3(machine_config &config)
 	// extra onboard region
 }
 
+void st25_state::st25_4(machine_config &config)
+{
+	st25_3(config);
+	config.device_remove("motor25_2");
+
+	// Clock and pin assignments inferred from firmware, pending PCB verification.
+	pic16c65b_device &motor(PIC16C65B(config, "motor25_4", 4_MHz_XTAL));
+	// RA4 low at reset selects the standalone test loop at 0x720.
+	motor.read_a().set_constant(0x10);
+	motor.read_c().set([this]() { return m_motor_outputs; });
+	motor.read_e().set([this]() { return 0x07 ^ m_reel_optics; });
+	motor.write_a().set([this](u8 data) { m_motor_status = data & 0x1f; });
+	motor.write_d().set([this](u8 data)
+	{
+		m_motor_latch[0] = data;
+		m_reels[0]->update(bitswap<4>(data, 1, 2, 3, 0));
+		m_reels[1]->update(bitswap<4>(data >> 4, 1, 2, 3, 0));
+	});
+	motor.write_b().set([this](u8 data)
+	{
+		m_motor_latch[1] = data;
+		m_reels[2]->update(bitswap<4>(data, 1, 2, 3, 0));
+	});
+	config.set_perfect_quantum("motor25_4");
+}
+
 // The board revision used by each set remains to be verified.
 #define ST25_MOTOR_ROMS \
 	ROM_DEFAULT_BIOS("motor25_2") \
@@ -791,7 +819,7 @@ void st25_state::st25_3(machine_config &config)
 	ROM_SYSTEM_BIOS(2, "motor25_4", "Motor controller 25.4 (firmware only)") \
 	ROM_REGION16_LE(0x2000, "motor25_2", ROMREGION_ERASEFF) \
 	ROMX_LOAD("nsm_motorsteuerung_25.2_120366_17.09.1996_microchip-pic16c57.bin", 0x0000, 0x2000, CRC(24d15ad1) SHA1(82580e58c9622c41753f787c33f1c0404e47d3cf), ROM_BIOS(1)) \
-	ROM_REGION(0x4016, "motor25_4", 0) \
+	ROM_REGION16_LE(0x4016, "motor25_4", 0) \
 	ROMX_LOAD("nsm_motorsteuerung_25.4_121937_18.05.1999_microchip-pic16c65b.bin", 0x0000, 0x4016, CRC(285aca0b) SHA1(14dc294f3c6e22ea3da13dab2e34178dc23b66bd), ROM_BIOS(2))
 
 ROM_START(alphar)
@@ -1227,10 +1255,10 @@ ROM_START(helios)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
-	ROM_LOAD("W27E040_IC2_Programm_Helios030926.BIN", 0x00000, 0x80000, CRC(8152b16d) SHA1(8e499674aa54976014df0701eea7ad6cc2c14d12))
+	ROM_LOAD("w27e040_ic2_programm_helios030926.bin", 0x00000, 0x80000, CRC(8152b16d) SHA1(8e499674aa54976014df0701eea7ad6cc2c14d12))
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
-	ROM_LOAD("W27E040_IC1_Sound_Helios030926.BIN", 0x00000, 0x80000, CRC(18fe68a8) SHA1(147fad3330ecba5017c1db18f12e079e47436ed5))
+	ROM_LOAD("w27e040_ic1_sound_helios030926.bin", 0x00000, 0x80000, CRC(18fe68a8) SHA1(147fad3330ecba5017c1db18f12e079e47436ed5))
 	ROM_RELOAD(0x100000, 0x80000)
 
 	ROM_REGION(0x20000, "onboard", ROMREGION_ERASEFF)
@@ -1245,10 +1273,10 @@ ROM_START(supwilly)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
-	ROM_LOAD("IC2_Programm_SuperWilly.bin", 0x00000, 0x80000, CRC(5f88a56e) SHA1(726357d1ad48897b50c2017f35a3ad957fffa3d6))
+	ROM_LOAD("ic2_programm_superwilly.bin", 0x00000, 0x80000, CRC(5f88a56e) SHA1(726357d1ad48897b50c2017f35a3ad957fffa3d6))
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
-	ROM_LOAD("IC1_Sound_SuperWilly.bin", 0x00000, 0x80000, CRC(b9e787c6) SHA1(c1bbb5627c042bb5c4b0d3ce24b6b0953a1f6265))
+	ROM_LOAD("ic1_sound_superwilly.bin", 0x00000, 0x80000, CRC(b9e787c6) SHA1(c1bbb5627c042bb5c4b0d3ce24b6b0953a1f6265))
 	ROM_RELOAD(0x100000, 0x80000)
 
 	ROM_REGION(0x20000, "onboard", ROMREGION_ERASEFF)
@@ -1256,6 +1284,7 @@ ROM_START(supwilly)
 	ROM_RELOAD(0x10000, 0x10000)
 ROM_END
 
+// At 59f11 Blue Dice writes 99 to d4020 and d4021, then expects 32 at d4020.
 ROM_START(bluedice)
 	ST25_MOTOR_ROMS
 
@@ -1263,7 +1292,7 @@ ROM_START(bluedice)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
-	ROM_LOAD("BlueDice.BIN", 0x00000, 0x80000, CRC(54cb7d50) SHA1(b38d0399436ae08a5bc6e22a6565b69fa90fa64f))
+	ROM_LOAD("bluedice.bin", 0x00000, 0x80000, CRC(54cb7d50) SHA1(b38d0399436ae08a5bc6e22a6565b69fa90fa64f))
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("bluedice.ic1", 0x00000, 0x80000, NO_DUMP)
@@ -1273,16 +1302,18 @@ ROM_START(bluedice)
 	ROM_RELOAD(0x10000, 0x10000)
 ROM_END
 
+// The D70322 boot ROM checks for f1 0e at 0x200f7 or 0x200f5.
+// This module fails both checks. Verify the dump and module mapping.
 ROM_START(xeins)
 	ROM_REGION16_LE(0x2000, "motor25_2", ROMREGION_ERASEFF)
-	ROM_REGION(0x4016, "motor25_4", 0)
-	ROM_LOAD("CPU_ST25.4_X_Eins_PIC16C65B.BIN", 0x00000, 0x04016, CRC(7fef5949) SHA1(0c45aced9b6d5115a675a3558dce4102d6f6e9ef))
+	ROM_REGION16_LE(0x4016, "motor25_4", 0)
+	ROM_LOAD("cpu_st25.4_x_eins_pic16c65b.bin", 0x00000, 0x04016, CRC(7fef5949) SHA1(0c45aced9b6d5115a675a3558dce4102d6f6e9ef))
 
 	ROM_REGION(0x04000, "maskrom", 0)
 	ROM_LOAD("d70322.icc2", 0x00000, 0x04000, CRC(a3be4fee) SHA1(3e19009d90f71ab21d927cdd31dc60dda652e045))
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
-	ROM_LOAD("X-Eins.BIN", 0x00000, 0x80000, CRC(d153a270) SHA1(c217e5dd78efbd362b73bcfcf514a43e3ec782f6))
+	ROM_LOAD("x-eins.bin", 0x00000, 0x80000, CRC(d153a270) SHA1(c217e5dd78efbd362b73bcfcf514a43e3ec782f6))
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("x-eins.ic1", 0x00000, 0x80000, NO_DUMP)
@@ -1347,4 +1378,4 @@ GAME(2007, xeno,      0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löw
 GAME(2001, helios,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Triomint Helios",              MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2005, supwilly,  0,     st25_3, st25, st25_state, empty_init, ROT0, "Panther",  "Super Willy",              MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2007, bluedice,  0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Blue Dice",              MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(2009, xeins,     0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "X-Eins",              MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(2009, xeins,     0,     st25_4, st25, st25_state, empty_init, ROT0, u8"Löwen",  "X-Eins",              MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
