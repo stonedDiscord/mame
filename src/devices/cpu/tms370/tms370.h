@@ -14,8 +14,10 @@ class tms370_device : public cpu_device, public device_serial_interface
 {
 public:
 	auto txd_handler() { return m_txd.bind(); }
+	auto spi_tx() { return m_spi_tx.bind(); } // transmitted SPI bytes
 	auto port_e_in() { return m_port_e_in.bind(); }
 	auto adc_in() { return m_adc_in.bind(); }
+	auto int1_in() { return m_int1_in.bind(); }
 
 	void rxd_w(int state) { rx_w(state); }
 
@@ -61,15 +63,34 @@ private:
 
 	void execute_one();
 	u16 read16(u16 address);
+	u16 read_pair(u8 low);
 	void push(u8 value);
 	u8 pop();
 
 	u8 sccr0_r();
 	void sccr0_w(u8 data);
+	void spidat_w(u8 data);
+	u8 int1_r();
+	void int1_w(u8 data);
+
+	void check_interrupts();
+
+	TIMER_CALLBACK_MEMBER(wd_overflow);
+	unsigned wd_prescale() const;
+	u16 wd_count() const;
+	void wd_restart(u16 count);
+	void wd_expired();
+	u8 wdcntr_r(offs_t offset);
+	void wdrst_w(u8 data);
+	u8 t1ctl1_r();
+	void t1ctl1_w(u8 data);
+	u8 t1ctl2_r();
+	void t1ctl2_w(u8 data);
+	u8 t1pri_r();
+	void t1pri_w(u8 data);
 
 	void sci_configure();
 	void sci_load();
-	void sci_interrupt();
 	u8 sciccr_r();
 	void sciccr_w(u8 data);
 	u8 scictl_r();
@@ -97,16 +118,21 @@ private:
 	u8 adin_r();
 	u8 adena_r();
 	void adena_w(u8 data);
+	u8 adpri_r();
+	void adpri_w(u8 data);
 
 	address_space_config const m_program_config;
 	unsigned const m_divider;
 	devcb_read8 m_port_e_in;
 	devcb_read8 m_adc_in;
+	devcb_read_line m_int1_in;
+	devcb_write8 m_spi_tx;
 	devcb_write_line m_txd;
 
 	memory_access<16, 0, 0, ENDIANNESS_BIG>::cache m_cache;
 	memory_access<16, 0, 0, ENDIANNESS_BIG>::specific m_program;
 	emu_timer *m_adc_timer;
+	emu_timer *m_wd_timer;
 
 	// CPU
 	int m_icount;
@@ -116,6 +142,7 @@ private:
 	u8 m_st;
 	bool m_idle;
 	u8 m_sccr0;
+	u8 m_int1;
 
 	// serial communications interface 1
 	u8 m_sciccr;
@@ -129,11 +156,22 @@ private:
 	u8 m_scipri;
 	bool m_tx_pending;
 
+	// timer 1
+	u64 m_wd_start;
+	u16 m_wd_base;
+	u8 m_wd_latch;
+	u8 m_wd_key;
+	bool m_wd_reset;
+	u8 m_t1ctl1;
+	u8 m_t1ctl2;
+	u8 m_t1pri;
+
 	// analog-to-digital converter 1
 	u8 m_adctl;
 	u8 m_adstat;
 	u8 m_addata;
 	u8 m_adena;
+	u8 m_adpri;
 	u8 m_adc_sample;
 	bool m_adc_busy;
 };

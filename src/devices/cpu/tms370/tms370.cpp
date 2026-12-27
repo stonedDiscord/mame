@@ -7,9 +7,12 @@
 
     TODO:
     - Only microprocessor mode with external program memory is supported.
-    - Timer 1, timer 2A, watchdog, SPI, external interrupts, digital ports and
-      data EEPROM programming aren't emulated, their registers behave as RAM.
-    - The ADC interrupt and reference voltage selection aren't emulated.
+    - The timer 1 general-purpose counter, timer 2A, digital ports and data
+      EEPROM programming aren't emulated, their registers behave as RAM.
+    - The SPI only passes transmitted bytes on, without timing, flags or reception.
+    - External interrupts aren't emulated, only the state of the INT1 pin can be read.
+    - The watchdog counter can't count external events or pulses.
+    - The ADC reference voltage selection isn't emulated.
     - The SCI lacks isosynchronous mode, external clock, multiprocessor modes and
       break detection.
     - Standby and halt modes, wait states and privileged mode aren't emulated.
@@ -34,8 +37,11 @@ tms370_device::tms370_device(const machine_config &mconfig, device_type type, co
 	m_divider(divider),
 	m_port_e_in(*this, 0),
 	m_adc_in(*this, 0),
+	m_int1_in(*this, 0),
+	m_spi_tx(*this),
 	m_txd(*this),
 	m_adc_timer(nullptr),
+	m_wd_timer(nullptr),
 	m_icount(0),
 	m_pc(0),
 	m_ppc(0),
@@ -43,6 +49,7 @@ tms370_device::tms370_device(const machine_config &mconfig, device_type type, co
 	m_st(0),
 	m_idle(false),
 	m_sccr0(0),
+	m_int1(0),
 	m_sciccr(0),
 	m_scictl(0),
 	m_baud{ 0, 0 },
@@ -53,10 +60,19 @@ tms370_device::tms370_device(const machine_config &mconfig, device_type type, co
 	m_scipc{ 0, 0 },
 	m_scipri(0),
 	m_tx_pending(false),
+	m_wd_start(0),
+	m_wd_base(0),
+	m_wd_latch(0),
+	m_wd_key(0x55),
+	m_wd_reset(false),
+	m_t1ctl1(0),
+	m_t1ctl2(0),
+	m_t1pri(0),
 	m_adctl(0),
 	m_adstat(0),
 	m_addata(0),
 	m_adena(0),
+	m_adpri(0),
 	m_adc_sample(0),
 	m_adc_busy(false)
 {
@@ -83,8 +99,16 @@ void tms370_device::peripheral_map(address_map &map)
 	map(0x1000, 0x100f).ram();
 	map(0x1010, 0x1010).rw(FUNC(tms370_device::sccr0_r), FUNC(tms370_device::sccr0_w));
 	map(0x1011, 0x101f).ram(); // system control, interrupts and EEPROM control
+	map(0x1017, 0x1017).rw(FUNC(tms370_device::int1_r), FUNC(tms370_device::int1_w));
 	map(0x1030, 0x103f).ram(); // SPI
-	map(0x1040, 0x104f).ram(); // timer 1 and watchdog
+	map(0x1039, 0x1039).w(FUNC(tms370_device::spidat_w));
+	map(0x1040, 0x1045).ram(); // timer 1 counter, compare and capture
+	map(0x1046, 0x1047).r(FUNC(tms370_device::wdcntr_r)).nopw();
+	map(0x1048, 0x1048).w(FUNC(tms370_device::wdrst_w));
+	map(0x1049, 0x1049).rw(FUNC(tms370_device::t1ctl1_r), FUNC(tms370_device::t1ctl1_w));
+	map(0x104a, 0x104a).rw(FUNC(tms370_device::t1ctl2_r), FUNC(tms370_device::t1ctl2_w));
+	map(0x104b, 0x104e).ram(); // timer 1 control and pins
+	map(0x104f, 0x104f).rw(FUNC(tms370_device::t1pri_r), FUNC(tms370_device::t1pri_w));
 	map(0x1050, 0x1050).rw(FUNC(tms370_device::sciccr_r), FUNC(tms370_device::sciccr_w));
 	map(0x1051, 0x1051).rw(FUNC(tms370_device::scictl_r), FUNC(tms370_device::scictl_w));
 	map(0x1052, 0x1053).rw(FUNC(tms370_device::baud_r), FUNC(tms370_device::baud_w));
@@ -100,7 +124,7 @@ void tms370_device::peripheral_map(address_map &map)
 	map(0x1072, 0x1072).r(FUNC(tms370_device::addata_r)).nopw();
 	map(0x107d, 0x107d).r(FUNC(tms370_device::adin_r)).nopw();
 	map(0x107e, 0x107e).rw(FUNC(tms370_device::adena_r), FUNC(tms370_device::adena_w));
-	map(0x107f, 0x107f).ram(); // ADC interrupt priority
+	map(0x107f, 0x107f).rw(FUNC(tms370_device::adpri_r), FUNC(tms370_device::adpri_w));
 }
 
 void tms370c256a_device::internal_map(address_map &map)
@@ -120,6 +144,7 @@ void tms370_device::device_start()
 	space(AS_PROGRAM).cache(m_cache);
 	space(AS_PROGRAM).specific(m_program);
 	m_adc_timer = timer_alloc(FUNC(tms370_device::adc_step), this);
+	m_wd_timer = timer_alloc(FUNC(tms370_device::wd_overflow), this);
 
 	// The cold start flag is only set by powering up.
 	m_sccr0 = 0x80;
@@ -136,6 +161,7 @@ void tms370_device::device_start()
 	save_item(NAME(m_st));
 	save_item(NAME(m_idle));
 	save_item(NAME(m_sccr0));
+	save_item(NAME(m_int1));
 	save_item(NAME(m_sciccr));
 	save_item(NAME(m_scictl));
 	save_item(NAME(m_baud));
@@ -146,10 +172,19 @@ void tms370_device::device_start()
 	save_item(NAME(m_scipc));
 	save_item(NAME(m_scipri));
 	save_item(NAME(m_tx_pending));
+	save_item(NAME(m_wd_start));
+	save_item(NAME(m_wd_base));
+	save_item(NAME(m_wd_latch));
+	save_item(NAME(m_wd_key));
+	save_item(NAME(m_wd_reset));
+	save_item(NAME(m_t1ctl1));
+	save_item(NAME(m_t1ctl2));
+	save_item(NAME(m_t1pri));
 	save_item(NAME(m_adctl));
 	save_item(NAME(m_adstat));
 	save_item(NAME(m_addata));
 	save_item(NAME(m_adena));
+	save_item(NAME(m_adpri));
 	save_item(NAME(m_adc_sample));
 	save_item(NAME(m_adc_busy));
 }
@@ -157,6 +192,7 @@ void tms370_device::device_start()
 void tms370_device::device_reset()
 {
 	m_sccr0 = (m_sccr0 & 0x90) | 0x05;
+	m_int1 = 0;
 
 	m_sciccr = m_scictl = 0;
 	m_txctl = m_rxctl = 0;
@@ -166,8 +202,16 @@ void tms370_device::device_reset()
 	m_scipri = 0;
 	sci_configure();
 
+	// The overflow flag tells the program that the watchdog caused the reset.
+	m_t1ctl1 = m_t1pri = 0;
+	m_t1ctl2 = m_wd_reset ? 0x20 : 0x00;
+	m_wd_reset = false;
+	m_wd_key = 0x55;
+	m_wd_latch = 0;
+	wd_restart(0);
+
 	m_adc_timer->adjust(attotime::never);
-	m_adctl = m_adstat = m_addata = m_adena = 0;
+	m_adctl = m_adstat = m_addata = m_adena = m_adpri = 0;
 	m_adc_sample = 0;
 	m_adc_busy = false;
 
@@ -192,6 +236,173 @@ void tms370_device::sccr0_w(u8 data)
 {
 	// The cold start and oscillator fault flags can only be cleared.
 	m_sccr0 = (m_sccr0 & data & 0x90) | (data & 0x60) | 0x05;
+}
+
+void tms370_device::spidat_w(u8 data)
+{
+	// The shift clock isn't emulated, bytes are passed on whole.
+	m_spi_tx(data);
+}
+
+u8 tms370_device::int1_r()
+{
+	return m_int1 | (m_int1_in() ? 0x40 : 0x00);
+}
+
+void tms370_device::int1_w(u8 data)
+{
+	m_int1 = data & 0x07;
+}
+
+void tms370_device::check_interrupts()
+{
+	if (!(m_st & (FLAG_IE1 | FLAG_IE2)))
+		return;
+
+	// highest priority first (table 5-3)
+	struct { bool pending; bool low; u16 vector; } const sources[] =
+	{
+		{ (m_t1ctl2 & 0x60) == 0x60, bool(BIT(m_t1pri, 6)), 0x7ff4 },
+		{ BIT(m_scictl, 5) && (m_rxctl & 0x41) == 0x41, bool(BIT(m_scipri, 5)), 0x7ff2 },
+		{ BIT(m_scictl, 5) && (m_txctl & 0x81) == 0x81, bool(BIT(m_scipri, 6)), 0x7ff0 },
+		{ (m_adstat & 0x03) == 0x03, bool(BIT(m_adpri, 6)), 0x7fec }
+	};
+
+	// Any level 1 request has priority over level 2.
+	for (bool const low : { false, true })
+	{
+		if (!(m_st & (low ? FLAG_IE2 : FLAG_IE1)))
+			continue;
+
+		for (auto const &source : sources)
+		{
+			if (source.pending && source.low == low)
+			{
+				m_idle = false;
+				push(m_st);
+				push(m_pc >> 8);
+				push(m_pc);
+				m_st &= ~(FLAG_IE1 | FLAG_IE2);
+				m_pc = read16(source.vector);
+				m_icount -= 15;
+				return;
+			}
+		}
+	}
+}
+
+
+// Timer 1 watchdog counter (chapter 7)
+
+unsigned tms370_device::wd_prescale() const
+{
+	switch (BIT(m_t1ctl1, 4, 3))
+	{
+	case 0: return 1;
+	case 4: return 4;
+	case 5: return 16;
+	case 6: return 64;
+	case 7: return 256;
+	default: return 0; // pulse accumulation, event input or stopped
+	}
+}
+
+u16 tms370_device::wd_count() const
+{
+	unsigned const prescale = wd_prescale();
+	u16 const count = m_wd_base + (prescale ? (total_cycles() - m_wd_start) / prescale : 0);
+	return count | (BIT(m_t1ctl1, 7) ? 0x8000 : 0);
+}
+
+void tms370_device::wd_restart(u16 count)
+{
+	// The tap select bit forces the top bit of the counter to 1.
+	m_wd_base = count | (BIT(m_t1ctl1, 7) ? 0x8000 : 0);
+	m_wd_start = total_cycles();
+	unsigned const prescale = wd_prescale();
+	m_wd_timer->adjust(prescale ? cycles_to_attotime(u64(0x10000 - m_wd_base) * prescale) : attotime::never);
+}
+
+void tms370_device::wd_expired()
+{
+	m_t1ctl2 |= 0x20;
+	if (BIT(m_t1ctl2, 7))
+	{
+		m_wd_reset = true;
+		pulse_input_line(INPUT_LINE_RESET, attotime::zero);
+	}
+}
+
+TIMER_CALLBACK_MEMBER(tms370_device::wd_overflow)
+{
+	wd_restart(0);
+	wd_expired();
+}
+
+u8 tms370_device::wdcntr_r(offs_t offset)
+{
+	// Reading the low byte locks in the high byte.
+	if (!offset)
+		return m_wd_latch;
+
+	u16 const count = wd_count();
+	if (!machine().side_effects_disabled())
+		m_wd_latch = count >> 8;
+	return count;
+}
+
+void tms370_device::wdrst_w(u8 data)
+{
+	// The key only matters once the watchdog reset is enabled.
+	if (BIT(m_t1ctl2, 7))
+	{
+		if (data != m_wd_key)
+		{
+			wd_expired();
+			return;
+		}
+		m_wd_key ^= 0xff;
+	}
+	wd_restart(0);
+}
+
+u8 tms370_device::t1ctl1_r()
+{
+	return m_t1ctl1;
+}
+
+void tms370_device::t1ctl1_w(u8 data)
+{
+	// Enabling the watchdog reset locks the watchdog bits until the next reset.
+	if (BIT(m_t1ctl2, 7))
+		data = (m_t1ctl1 & 0xf0) | (data & 0x0f);
+
+	u16 const count = wd_count();
+	bool const changed = (m_t1ctl1 ^ data) & 0xf0;
+	m_t1ctl1 = data;
+	if (changed)
+		wd_restart(count);
+}
+
+u8 tms370_device::t1ctl2_r()
+{
+	return m_t1ctl2;
+}
+
+void tms370_device::t1ctl2_w(u8 data)
+{
+	// The reset enable can only be set and the overflow flags can only be cleared.
+	m_t1ctl2 = (m_t1ctl2 & 0x80) | (data & 0xd0) | (m_t1ctl2 & data & 0x28);
+}
+
+u8 tms370_device::t1pri_r()
+{
+	return m_t1pri;
+}
+
+void tms370_device::t1pri_w(u8 data)
+{
+	m_t1pri = data;
 }
 
 
@@ -225,38 +436,6 @@ void tms370_device::sci_load()
 		m_tx_pending = false;
 		transmit_register_setup(m_txbuf);
 		m_txctl |= 0x80;
-	}
-}
-
-void tms370_device::sci_interrupt()
-{
-	if (!(m_st & (FLAG_IE1 | FLAG_IE2)))
-		return;
-
-	bool const rx = (m_rxctl & 0x41) == 0x41;
-	bool const tx = (m_txctl & 0x81) == 0x81;
-	if (!BIT(m_scictl, 5) || !(rx || tx))
-		return;
-
-	// Level 1 has priority over level 2, and the receiver has priority within a level.
-	for (unsigned level = 0; level < 2; level++)
-	{
-		if (!(m_st & (level ? FLAG_IE2 : FLAG_IE1)))
-			continue;
-
-		bool const rx_level = rx && BIT(m_scipri, 5) == level;
-		bool const tx_level = tx && BIT(m_scipri, 6) == level;
-		if (rx_level || tx_level)
-		{
-			m_idle = false;
-			push(m_st);
-			push(m_pc >> 8);
-			push(m_pc);
-			m_st &= ~(FLAG_IE1 | FLAG_IE2);
-			m_pc = read16(rx_level ? 0x7ff2 : 0x7ff0);
-			m_icount -= 15;
-			return;
-		}
 	}
 }
 
@@ -473,8 +652,24 @@ void tms370_device::adena_w(u8 data)
 	m_adena = data;
 }
 
+u8 tms370_device::adpri_r()
+{
+	return m_adpri;
+}
+
+void tms370_device::adpri_w(u8 data)
+{
+	m_adpri = data;
+}
+
 
 // Instruction execution
+
+u16 tms370_device::read_pair(u8 low)
+{
+	// The pair selected by R0 is RFF:R0.
+	return (m_program.read_byte(u8(low - 1)) << 8) | m_program.read_byte(low);
+}
 
 u16 tms370_device::read16(u16 address)
 {
@@ -496,7 +691,7 @@ void tms370_device::execute_run()
 {
 	while (m_icount > 0)
 	{
-		sci_interrupt();
+		check_interrupts();
 		if (m_idle)
 		{
 			debugger_wait_hook();
@@ -564,8 +759,8 @@ void tms370_device::execute_one()
 		case AM_STACK: return u8(m_sp + arg.value);
 		case AM_INDEXED:
 		case AM_WORD_B: return arg.value + m_program.read_byte(1);
-		case AM_INDIRECT: return read16(u8(arg.value - 1));
-		case AM_OFFSET: return s8(arg.value) + read16(u8(arg.base - 1));
+		case AM_INDIRECT: return read_pair(arg.value);
+		case AM_OFFSET: return s8(arg.value) + read_pair(arg.base);
 		default: return arg.value;
 		}
 	};
@@ -575,7 +770,7 @@ void tms370_device::execute_one()
 		{
 		case AM_STATUS: return m_st;
 		case AM_IMM: case AM_WORD: case AM_WORD_B: return address(arg);
-		case AM_PAIR: return read16(u8(arg.value - 1));
+		case AM_PAIR: return read_pair(arg.value);
 		case AM_OFFSET:
 			if (op == OP_MOVW)
 				return address(arg);
