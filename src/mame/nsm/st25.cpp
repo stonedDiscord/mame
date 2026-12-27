@@ -58,9 +58,11 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
 
 #include "bus/rs232/rs232.h"
 #include "cpu/nec/v25.h"
+#include "cpu/tms370/tms370.h"
 #include "cpu/pic16_mid/pic16_mid.h"
 #include "cpu/pic16c5x/pic16c5x.h"
 #include "machine/mc68681.h"
+#include "machine/nvram.h"
 #include "machine/steppers.h"
 #include "machine/timekpr.h"
 #include "sound/okim6376.h"
@@ -306,6 +308,8 @@ public:
 	void st25_2(machine_config &config) ATTR_COLD;
 	void st25_4(machine_config &config) ATTR_COLD;
 	void st25_3(machine_config &config) ATTR_COLD;
+	void multiclassic(machine_config &config) ATTR_COLD;
+	void coin_map(address_map &map) ATTR_COLD;
 
 protected:
 	virtual void machine_start() override ATTR_COLD;
@@ -635,6 +639,27 @@ static INPUT_PORTS_START(st25)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_GAMBLE_PAYOUT )
 INPUT_PORTS_END
 
+// The EMP firmware at 4a48 reads these four pins together to select the
+// interface. The physical switch arrangement and polarity are unconfirmed.
+static INPUT_PORTS_START(multiclassic)
+	PORT_INCLUDE(st25)
+
+	PORT_START("EMP_E")
+	PORT_BIT(0xc3, IP_ACTIVE_HIGH, IPT_UNKNOWN)
+	PORT_DIPNAME( 0x04, 0x00, "Coin Unit PE2" )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x04, DEF_STR( On ) )
+	PORT_DIPNAME( 0x08, 0x00, "Coin Unit PE3" )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x08, DEF_STR( On ) )
+	PORT_DIPNAME( 0x10, 0x00, "Coin Unit PE4" )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x10, DEF_STR( On ) )
+	PORT_DIPNAME( 0x20, 0x00, "Coin Unit PE5" )
+	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
+	PORT_DIPSETTING( 0x20, DEF_STR( On ) )
+INPUT_PORTS_END
+
 void st25_state::machine_start()
 {
 	m_motor_firmware = !m_motorcpu || m_motorrom[0x07ff] != 0xffff;
@@ -783,6 +808,30 @@ void st25_state::st25_3(machine_config &config)
 	st25_2(config);
 	m_maincpu->set_addrmap(AS_PROGRAM, &st25_state::program_map_st25_3);
 	// extra onboard region
+}
+
+void st25_state::multiclassic(machine_config &config)
+{
+	st25_3(config);
+
+	// The coin CPU runs independently while the NSM bus still supplies HLE replies.
+	// External memory mode. Clock and address decoding are provisional.
+	tms370_device &coin(TMS370(config, "coin", 4_MHz_XTAL));
+	coin.set_addrmap(AS_PROGRAM, &st25_state::coin_map);
+	coin.port_e_in().set_ioport("EMP_E");
+	NVRAM(config, "coin_eeprom", nvram_device::DEFAULT_ALL_0);
+}
+
+void st25_state::coin_map(address_map &map)
+{
+	map(0x0000, 0x01ff).ram();
+	map(0x1000, 0x100f).ram();
+	map(0x1011, 0x1053).ram();
+	map(0x1055, 0x106f).ram();
+	map(0x1073, 0x107c).ram();
+	map(0x107f, 0x10ff).ram();
+	map(0x1f00, 0x1fff).ram().share("coin_eeprom");
+	map(0x2000, 0xffff).rom().region("coin", 0x2000);
 }
 
 void st25_state::st25_4(machine_config &config)
@@ -1129,7 +1178,7 @@ ROM_END
 ROM_START(mtclssic)
 	ST25_MOTOR_ROMS
 
-	ROM_REGION(0x20000, "coin", 0) // coin unit, not emulated yet
+	ROM_REGION(0x20000, "coin", 0) // coin unit
 	ROM_LOAD("w29ee011__191_043_v5.05_10.05.04__emp_nsm_euro", 0x00000, 0x20000, CRC(079de5e5) SHA1(7f634769a5d9f56d6dae7a66e21b155b21787c36))
 
 	ROM_REGION(0x04000, "maskrom", 0)
@@ -1369,7 +1418,7 @@ GAME(2003, colossos,  0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löw
 GAME(2003, matrixx,   0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Matrixx",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2004, avanti,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Avanti",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2004, macaor,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Rotamint Macao",    MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(2004, mtclssic,  0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Multiclassic",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(2004, mtclssic,  0,     multiclassic, multiclassic, st25_state, empty_init, ROT0, u8"Löwen",  "Multiclassic",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2005, alphar,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Rotamint Alpha",    MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2005, spasch,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Super Pasch",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2005, supwilly,  0,     st25_3, st25, st25_state, empty_init, ROT0, "Panther",  "Super Willy",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
