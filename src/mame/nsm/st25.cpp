@@ -49,6 +49,15 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
  | [CONNECTOR]  |
  ________________
 
+ Starting a set without a Timekeeper dump: hold 4 on the service keyboard while the
+ machine powers up with blank NVRAM. The software then initializes the memory. Blizzard
+ and Tango don't need this, they initialize it themselves and start on the second boot.
+
+ Messages that are not emulation faults:
+ E88 - battery-backed memory failed its check. It is repaired, but can take several
+       further resets to clear.
+ E61 - "Uhr stellen", the clock has to be set in the service menu.
+
  Unimint Arena reference: https://www.youtube.com/watch?v=EEvGKFtBhi8
  Xeno reference: https://www.youtube.com/watch?v=EGBh0htXmbc
 
@@ -88,6 +97,9 @@ public:
 	auto tx_handler() { return m_tx_handler.bind(); }
 	INPUT_CHANGED_MEMBER(coin_inserted);
 	void use_coin_firmware() { m_coin_firmware = true; }
+	void use_early_payout() { m_early_payout = true; } // The payout controller identifies itself as AM instead of Am.
+	void use_reset_announcement() { m_announce_reset = true; } // The host waits for the coin validator instead of resetting it.
+	void use_late_peripherals() { m_late_peripherals = true; } // The host expects a three-digit validator version.
 	void coin_txd(int state)
 	{
 		m_coin_txd = state;
@@ -109,10 +121,13 @@ private:
 	emu_timer *m_reset_timer = nullptr;
 	emu_timer *m_banknote_status_timer = nullptr;
 	emu_timer *m_coin_timer = nullptr;
-	char m_command[6]{};
+	char m_command[10]{};
 	u8 m_command_length = 0;
 	bool m_coin_pending = false;
 	bool m_coin_firmware = false;
+	bool m_early_payout = false;
+	bool m_late_peripherals = false;
+	bool m_announce_reset = false;
 	bool m_coin_txd = true;
 	bool m_bus_txd = true;
 };
@@ -145,7 +160,11 @@ void nsm_bus_device::device_reset()
 	transmit_register_reset();
 	set_data_frame(1, 8, PARITY_ODD, STOP_BITS_1);
 	set_rate(9600);
-	m_reset_timer->adjust(attotime::never);
+	// Timing measured from the EMP firmware, which repeats this until it is acknowledged.
+	if (m_announce_reset)
+		m_reset_timer->adjust(attotime::from_msec(1400), 0, attotime::from_msec(487));
+	else
+		m_reset_timer->adjust(attotime::never);
 	m_banknote_status_timer->adjust(attotime::never);
 	m_coin_timer->adjust(attotime::never);
 	m_coin_pending = false;
@@ -214,14 +233,16 @@ void nsm_bus_device::received_byte(u8 data)
 	{
 		const std::string_view command(m_command, m_command_length);
 		std::string_view reply;
-		// Leave validator requests and acknowledgements to the EMP on equipped boards.
-		if (m_coin_firmware && command.size() >= 2 && command[1] == 'M')
+		// Leave coin and payout requests and acknowledgements to the EMP on equipped boards.
+		if (m_coin_firmware && command.size() >= 2 && (command[1] == 'M' || command[1] == 'A'))
 		{
 			m_command_length = 0;
 			return;
 		}
 
-		if (command == ":MR")
+		if (command == "\x06MR")
+			m_reset_timer->adjust(attotime::never);
+		else if (command == ":MR")
 		{
 			m_coin_pending = false;
 			m_coin_timer->adjust(attotime::never);
@@ -236,29 +257,13 @@ void nsm_bus_device::received_byte(u8 data)
 			m_banknote_status_timer->adjust(attotime::from_msec(20));
 		}
 		else if (command == ":MC")
-			reply = "\x06MC 2.0\n"; // Coin validator version. Cash Casino accepts major versions 2 through 9.
+			reply = m_late_peripherals ? "\x06MC 4.00\n" : "\x06MC 2.0\n"; // Coin validator version.
+		else if (command == ":SC")
+			reply = "\x06SC 4.00\n"; // Banknote validator version.
 		else if (command == ":MP")
 			reply = "\x06MP 000000\n"; // Validator identification.
-		else if (command == ":FB")
-			reply = "\x06" "FB\n";
-		else if (command == ":FM")
-			reply = "\x06" "FM\n";
 		else if (command == ":AM")
-			reply = "\x06" "Am\n"; // Newer payout controller response.
-		else if (command == ":MV1")
-			reply = "\x06MV1\n";
-		else if (command == ":MV2")
-			reply = "\x06MV2\n";
-		else if (command == ":MV3")
-			reply = "\x06MV3\n";
-		else if (command == ":MN00")
-			reply = "\x06MN00\n";
-		else if (command == ":MN1O")
-			reply = "\x06MN1O\n";
-		else if (command == ":Mn00")
-			reply = "\x06Mn00\n";
-		else if (command == ":Mq00")
-			reply = "\x06Mq00\n";
+			reply = m_early_payout ? "\x06" "AM\n" : "\x06" "Am\n"; // Payout controller type.
 		else if (command.size() == 6 && command.starts_with(":Mw"))
 		{
 			// Extended frames carry a seven-bit end-around sum before the newline.
@@ -276,20 +281,21 @@ void nsm_bus_device::received_byte(u8 data)
 			transmit_byte(checksum);
 			transmit_byte('\n');
 		}
-		else if (command == ":MM")
-			reply = "\x06MM\n";
-		else if (command == ":ML2")
-			reply = "\x06ML2\n";
-		else if (command == ":ML3")
-			reply = "\x06ML3\n";
-		else if (command == ":MT0")
-			reply = "\x06MT0\n";
 		else if (command == "\x06MB7" && m_coin_pending)
 		{
 			// The host acknowledges the detected coin before the validator reports acceptance.
 			m_coin_pending = false;
 			m_coin_timer->adjust(attotime::never);
 			reply = ":MK7\n";
+		}
+		else if (command.starts_with(":M") || command.starts_with(":S") || command.starts_with(":F"))
+		{
+			// The remaining validator commands are acknowledged by repeating them.
+			transmit_byte(0x06);
+			reply = command.substr(1);
+			for (const char byte : reply)
+				transmit_byte(byte);
+			reply = "\n";
 		}
 
 		for (const char byte : reply)
@@ -325,9 +331,12 @@ public:
 	{ }
 
 	void st25_1(machine_config &config) ATTR_COLD;
+	void st25_1_early(machine_config &config) ATTR_COLD;
+	void st25_1_late(machine_config &config) ATTR_COLD;
 	void st25_2(machine_config &config) ATTR_COLD;
 	void st25_4(machine_config &config) ATTR_COLD;
 	void st25_3(machine_config &config) ATTR_COLD;
+	void st25_3_late(machine_config &config) ATTR_COLD;
 	void multiclassic(machine_config &config) ATTR_COLD;
 
 protected:
@@ -363,9 +372,11 @@ private:
 	u8 m_motor_portb = 0;
 	u8 m_motor_portc = 0;
 	u8 m_reel_optics = 0;
+	u32 m_coin_latch = 0;
 	bool m_motor_firmware = false;
 	emu_timer *m_motor_timer = nullptr;
 	u8 m_board_shift = 0;
+	u8 m_protection = 0;
 	u64 m_output_shift = 0;
 	u32 m_input_shift = 0;
 	bool m_input_clock = true;
@@ -375,7 +386,11 @@ private:
 	void program_map_st25_1(address_map &map) ATTR_COLD;
 	void program_map_st25_3(address_map &map) ATTR_COLD;
 	void coin_map(address_map &map) ATTR_COLD;
+	void coin_latch_w(u8 data);
+	u8 coin_sensors_r(offs_t offset);
 
+	u8 protection_r();
+	void protection_w(u8 data);
 	void sound_strobe_w(u8 data);
 	void p0_w(u8 data);
 	u8 service_keys_r();
@@ -435,6 +450,21 @@ void st25_state::program_map_st25_3(address_map &map)
 {
 	program_map_st25(map);
 	map(0xe0000, 0xfbfff).rom().region("onboard", 0);
+	// Module protection. Helios accesses D4010 and the later sets D4020. The full decoding is unknown.
+	map(0xd4010, 0xd4011).rw(FUNC(st25_state::protection_r), FUNC(st25_state::protection_w));
+	map(0xd4020, 0xd4021).rw(FUNC(st25_state::protection_r), FUNC(st25_state::protection_w));
+}
+
+u8 st25_state::protection_r()
+{
+	// The startup code writes a byte, then loops until it reads the same
+	// byte shifted left by one position. It only ever tests the value 99.
+	return m_protection << 1;
+}
+
+void st25_state::protection_w(u8 data)
+{
+	m_protection = data;
 }
 
 void st25_state::sound_strobe_w(u8 data)
@@ -603,7 +633,9 @@ static INPUT_PORTS_START(st25)
 	PORT_CONFNAME( 0x10, 0x10, "Door Contact (TK)" )
 	PORT_CONFSETTING(    0x10, "Open" )
 	PORT_CONFSETTING(    0x00, "Closed" )
-	PORT_CONFNAME( 0x20, 0x20, "Stand Input (STD)" )
+	// Later software decodes handshake pulses from an optional Duo hopper here.
+	// It waits for the end of the handshake if the line is always high.
+	PORT_CONFNAME( 0x20, 0x00, "Stand Input (STD)" )
 	PORT_CONFSETTING(    0x20, "High" )
 	PORT_CONFSETTING(    0x00, "Low" )
 	PORT_CONFNAME( 0x80, 0x00, "Service Keyboard" )
@@ -659,8 +691,9 @@ static INPUT_PORTS_START(st25)
 	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_GAMBLE_PAYOUT )
 INPUT_PORTS_END
 
-// The EMP firmware at 4a48 reads these four pins together to select the
-// interface. The physical switch arrangement and polarity are unconfirmed.
+// The EMP firmware at 4a48 reads these four pins together to select the interface.
+// It accepts 04, 0c, 10 and 20, and only 20 keeps the 9600 baud NSM bus.
+// The physical switch arrangement and polarity are unconfirmed.
 static INPUT_PORTS_START(multiclassic)
 	PORT_INCLUDE(st25)
 
@@ -675,7 +708,7 @@ static INPUT_PORTS_START(multiclassic)
 	PORT_DIPNAME( 0x10, 0x00, "Coin Unit PE4" )
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING( 0x10, DEF_STR( On ) )
-	PORT_DIPNAME( 0x20, 0x00, "Coin Unit PE5" )
+	PORT_DIPNAME( 0x20, 0x20, "Coin Unit PE5" )
 	PORT_DIPSETTING( 0x00, DEF_STR( Off ) )
 	PORT_DIPSETTING( 0x20, DEF_STR( On ) )
 INPUT_PORTS_END
@@ -696,7 +729,9 @@ void st25_state::machine_start()
 	save_item(NAME(m_motor_portb));
 	save_item(NAME(m_motor_portc));
 	save_item(NAME(m_reel_optics));
+	save_item(NAME(m_coin_latch));
 	save_item(NAME(m_board_shift));
+	save_item(NAME(m_protection));
 	save_item(NAME(m_output_shift));
 	save_item(NAME(m_input_shift));
 	save_item(NAME(m_input_clock));
@@ -816,9 +851,21 @@ void st25_state::st25_1(machine_config &config)
 	OKIM6376(config, m_oki, 64000).add_route(ALL_OUTPUTS, "mono", 0.8); // clock adjustable by a glued pot
 }
 
-void st25_state::st25_2(machine_config &config)
+void st25_state::st25_1_early(machine_config &config)
 {
 	st25_1(config);
+	subdevice<nsm_bus_device>("nsm_bus")->use_early_payout();
+}
+
+void st25_state::st25_1_late(machine_config &config)
+{
+	st25_1(config);
+	subdevice<nsm_bus_device>("nsm_bus")->use_late_peripherals();
+}
+
+void st25_state::st25_2(machine_config &config)
+{
+	st25_1_late(config);
 
 	// ATMEGA8515 on the ROM module
 }
@@ -828,6 +875,12 @@ void st25_state::st25_3(machine_config &config)
 	st25_2(config);
 	m_maincpu->set_addrmap(AS_PROGRAM, &st25_state::program_map_st25_3);
 	// extra onboard region
+}
+
+void st25_state::st25_3_late(machine_config &config)
+{
+	st25_3(config);
+	subdevice<nsm_bus_device>("nsm_bus")->use_reset_announcement();
 }
 
 void st25_state::multiclassic(machine_config &config)
@@ -844,6 +897,27 @@ void st25_state::multiclassic(machine_config &config)
 	m_maincpu->txd_handler<1>().append(coin, FUNC(tms370_device::rxd_w));
 	coin.txd_handler().set(bus, FUNC(nsm_bus_device::coin_txd));
 	coin.port_e_in().set_ioport("EMP_E");
+	coin.spi_tx().set(FUNC(st25_state::coin_latch_w));
+	coin.adc_in().set(FUNC(st25_state::coin_sensors_r));
+	coin.int1_in().set_constant(1); // The EMP waits for this line before it tests the coin path. Possibly a supply monitor.
+}
+
+void st25_state::coin_latch_w(u8 data)
+{
+	// Four chained output registers. The routine at 2e19 always sends all of them.
+	m_coin_latch = (m_coin_latch << 8) | data;
+}
+
+u8 st25_state::coin_sensors_r(offs_t offset)
+{
+	// Idle levels chosen from the limits in the EMP self-test, no coin is simulated.
+	// Channel 7 detects a coin on a string ("Fadenalarm"), 6d22 accepts 33 to 42.
+	if (offset == 7)
+		return 0x3b;
+
+	// The other channels read light barriers. The test at 3f28 turns their
+	// light sources off with these two bits and expects less than 2.
+	return (BIT(m_coin_latch, 8, 2) == 3) ? 0x00 : 0xc0;
 }
 
 void st25_state::coin_map(address_map &map)
@@ -891,6 +965,15 @@ void st25_state::st25_4(machine_config &config)
 	ROM_REGION16_LE(0x4016, "motor25_4", 0) \
 	ROMX_LOAD("nsm_motorsteuerung_25.4_121937_18.05.1999_microchip-pic16c65b.bin", 0x0000, 0x4016, CRC(285aca0b) SHA1(14dc294f3c6e22ea3da13dab2e34178dc23b66bd), ROM_BIOS(2))
 
+// No Timekeeper dump. Offsets 1FEE and 1FF0 hold the code 11965 (2EBD). Holding 4 on the
+// service keyboard at power-on then makes the software initialize the rest of the memory.
+#define ST25_BLANK_TIMEKEEPER \
+	ROM_REGION(0x2000, "nvram", ROMREGION_ERASEFF) \
+	ROM_FILL(0x1fee, 1, 0xbd) \
+	ROM_FILL(0x1fef, 1, 0x2e) \
+	ROM_FILL(0x1ff0, 1, 0xbd) \
+	ROM_FILL(0x1ff1, 1, 0x2e)
+
 ROM_START(alphar)
 	ST25_MOTOR_ROMS
 
@@ -899,6 +982,8 @@ ROM_START(alphar)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e40.ic2", 0x00000, 0x80000, CRC(3cba9ebe) SHA1(f49a00e0d6f6e34e7fa24bc4339e51c6834bba67))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e40.ic1",   0x00000, 0x80000, CRC(f893b557) SHA1(194135c0cbcb270ebeb297c2f2e26e6101b44daf))
@@ -917,6 +1002,8 @@ ROM_START(amarillo)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("27c040.ic2", 0x00000, 0x80000, CRC(b5058562) SHA1(c96ca309ca8214dcaeeef41ac29e8c325c08a9d9))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("27c040.ic1", 0x00000, 0x80000, CRC(2114485c) SHA1(ee0bb436367e87bacfe703d0a8ee98c5362e0014))
@@ -939,6 +1026,8 @@ ROM_START(arenau)
 	ROM_LOAD("27c2001.ic2", 0x00000, 0x40000, CRC(2348e6c3) SHA1(7708a2ffc3b5154bd1793fb7332e26125cdc9696))
 	ROM_RELOAD(0x40000, 0x40000)
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("27c4001.ic1", 0x00000, 0x80000, CRC(93cdf476) SHA1(5b80e76bd04056ff53c7e11cfc5364cea30e4aed))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -952,6 +1041,8 @@ ROM_START(avanti)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("avantie_w27e040.ic2", 0x00000, 0x80000, CRC(14278f3a) SHA1(82a8a5e35e0eee8f4dbcb0e7b6491528c6444fad))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("avantie_w27e040.ic1", 0x00000, 0x80000, CRC(47defe53) SHA1(65c246e9051fa1b0f9a855331d55282c6b4ccbc0))
@@ -971,6 +1062,8 @@ ROM_START(ballermn)
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("27c2001.ic2", 0x00000, 0x40000, CRC(a20915f1) SHA1(cd7e1339bc635a8e16381858b93fe28f04fa725d))
 	ROM_RELOAD(0x40000, 0x40000)
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("27c4001.ic1", 0x00000, 0x80000, CRC(1dd6fee1) SHA1(bdd0e478069f822d2b940aa449ec61e9f07d4b3b))
@@ -1002,6 +1095,8 @@ ROM_START(bigkick)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e040_big_kick_st25.ic2", 0x00000, 0x80000, CRC(7277e039) SHA1(67e17c675aa68b3e828027c12ea7f51a6ead9549))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e040_big_kick_st25.ic1", 0x00000, 0x80000, CRC(fa752fed) SHA1(5da6f37ebe0095fc74a1c54df86bb3ca492e92f4))
@@ -1077,6 +1172,8 @@ ROM_START(cttower)
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("panther_city_tower.ic2", 0x00000, 0x80000, CRC(454f200b) SHA1(087ca6b34fc7b5d14fc9ab3f32dc46254acb54a9))
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("panther_city_tower_musik.ic1", 0x00000, 0x80000, CRC(0dcf91a7) SHA1(2e29b55c83bfd649dd92c087eeaa887676755e9f))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -1094,6 +1191,8 @@ ROM_START(colossos)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("w27c40.ic2", 0x00000, 0x80000, CRC(724d0d1e) SHA1(f8f1d78e101757afddbbe47b14c0c17ee77e800e))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("w27c40.ic1", 0x00000, 0x80000, CRC(11c8eead) SHA1(2bac833eb0d894fa54c01311b7dbf35b16e1f984))
@@ -1113,6 +1212,8 @@ ROM_START(galaktca)
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("galaktica_124460.ic2_w27e040_12.ic2", 0x00000, 0x80000, CRC(a99c6250) SHA1(a9129eeec99c630b0a3e6355deedb86a1ae5062c))
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("galaktica_124461.ic1_w27e040_12.ic1", 0x00000, 0x80000, CRC(0e8acf71) SHA1(184472d62e094a724cd21954459e872f8d1b30c8))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -1131,6 +1232,8 @@ ROM_START(jamaica)
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("panther_jamaica.ic2", 0x00000, 0x80000, CRC(a7119368) SHA1(e50174bd7bb2ba00ab9fda3995007d60f0811242))
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("panther_jamaica_musik.ic1", 0x00000, 0x80000, CRC(7dee50d4) SHA1(1d96ee159b07db84c4f0373f5df4df648ecef786))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -1144,6 +1247,8 @@ ROM_START(macaor)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("123742.ic2", 0x00000, 0x80000, CRC(3eeb68c3) SHA1(09f606988608dc89b1714347145b5b01352aa144))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("123623.ic1", 0x00000, 0x80000, CRC(dccc242f) SHA1(9c0df10dc0028286a02dada673fa56bd6f137f67))
@@ -1231,6 +1336,8 @@ ROM_START(purpurr)
 	ROM_LOAD("pur_pur_royal_2804_w27e020.ic2", 0x00000, 0x40000, CRC(f7058b6a) SHA1(ad307de9dc979e6c21237b893bb186fc75533b60))
 	ROM_RELOAD(0x40000, 0x40000)
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("pur_pur_royal_musik_m27c4001.ic1", 0x00000, 0x80000, CRC(5d7f46d1) SHA1(5fe866c2fc13c8b8a1bd0e14f81a0f7fc3fd0c82))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -1245,6 +1352,8 @@ ROM_START(robin)
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("m27c2001_panther_robin_1705.ic2", 0x00000, 0x40000, CRC(1e465f8d) SHA1(63cd069c867c54f24af893ec2d6ad36016b7e179))
 	ROM_RELOAD(0x40000, 0x40000)
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("m27c4001_panther_robin_musik.ic1", 0x00000, 0x80000, CRC(0dcf91a7) SHA1(2e29b55c83bfd649dd92c087eeaa887676755e9f))
@@ -1277,6 +1386,8 @@ ROM_START(spasch)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("124253.ic2", 0x00000, 0x80000, CRC(fe23b37a) SHA1(9d461b01d05c6e71e3d32800a429ad3f733d7274))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("124254.ic1",   0x00000, 0x80000, CRC(f893b557) SHA1(194135c0cbcb270ebeb297c2f2e26e6101b44daf))
@@ -1312,6 +1423,8 @@ ROM_START(tobago)
 	ROM_LOAD("27c2001.ic2", 0x00000, 0x40000, CRC(dc7e529b) SHA1(3bf7b3e0a27c808061c47515513fa6e76d26cd63))
 	ROM_RELOAD(0x40000, 0x40000)
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("27c4001.ic1", 0x00000, 0x80000, CRC(d1d6a78a) SHA1(bef512186af630f938d429c3db4d88ae9523272a))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -1325,6 +1438,8 @@ ROM_START(helios)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e040_ic2_programm_helios030926.bin", 0x00000, 0x80000, CRC(8152b16d) SHA1(8e499674aa54976014df0701eea7ad6cc2c14d12))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e040_ic1_sound_helios030926.bin", 0x00000, 0x80000, CRC(18fe68a8) SHA1(147fad3330ecba5017c1db18f12e079e47436ed5))
@@ -1344,6 +1459,8 @@ ROM_START(supwilly)
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("ic2_programm_superwilly.bin", 0x00000, 0x80000, CRC(5f88a56e) SHA1(726357d1ad48897b50c2017f35a3ad957fffa3d6))
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("ic1_sound_superwilly.bin", 0x00000, 0x80000, CRC(b9e787c6) SHA1(c1bbb5627c042bb5c4b0d3ce24b6b0953a1f6265))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -1353,7 +1470,7 @@ ROM_START(supwilly)
 	ROM_RELOAD(0x10000, 0x10000)
 ROM_END
 
-// At 59f11 Blue Dice writes 99 to d4020 and d4021, then expects 32 at d4020.
+// The module protection check is at 59f11.
 ROM_START(bluedice)
 	ST25_MOTOR_ROMS
 
@@ -1362,6 +1479,8 @@ ROM_START(bluedice)
 
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("bluedice.bin", 0x00000, 0x80000, CRC(54cb7d50) SHA1(b38d0399436ae08a5bc6e22a6565b69fa90fa64f))
+
+	ST25_BLANK_TIMEKEEPER
 
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("bluedice.ic1", 0x00000, 0x80000, NO_DUMP)
@@ -1401,6 +1520,8 @@ ROM_START(xeno)
 	ROM_REGION(0x80000, "module", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e040_xeno_125227.ic2", 0x00000, 0x80000, CRC(349e38d1) SHA1(0e97ad119cf6864aee826da4c1d560094ff6f22d))
 
+	ST25_BLANK_TIMEKEEPER
+
 	ROM_REGION(0x200000, "oki", ROMREGION_ERASEFF)
 	ROM_LOAD("w27e040_xeno_125227.ic1", 0x00000, 0x80000, CRC(a37314b8) SHA1(b3bb3bacb6a12057b10f3f5e9a039924abf1d43d))
 	ROM_RELOAD(0x100000, 0x80000)
@@ -1413,23 +1534,24 @@ ROM_START(xeno)
 ROM_END
 
 
+#undef ST25_BLANK_TIMEKEEPER
 #undef ST25_MOTOR_ROMS
 
 } // anonymous namespace
 
 
 //   YEAR  NAME    PARENT   MACHINE INPUT    CLASS   INIT        ROT   COMPANY         FULLNAME                                                  FLAGS
-GAME(1995, blizzard,  0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Blizzard",          MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1995, tango,     0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Tango",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1996, tobago,    0,     st25_1, st25, st25_state, empty_init, ROT0, "Bergmann", "Tobago",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1997, ballermn,  0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Ballermann 6",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1995, blizzard,  0,     st25_1_early, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Blizzard",          MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1995, tango,     0,     st25_1_early, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Tango",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1996, tobago,    0,     st25_1_early, st25, st25_state, empty_init, ROT0, "Bergmann", "Tobago",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1997, ballermn,  0,     st25_1_early, st25, st25_state, empty_init, ROT0, "Panther",  "Ballermann 6",      MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAMEL(1998, arenau,    0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Unimint Arena",    MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_arenau)
-GAME(1998, cttower,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "City Tower",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1998, jamaica,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1998, cttower,   0,     st25_1_early, st25, st25_state, empty_init, ROT0, "Panther",  "City Tower",        MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1998, jamaica,   0,     st25_1_early, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Jamaica",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(1998, majesto,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Majesto",           MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(1998, purpurr,   0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Pur Pur Royal",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1998, purpurr,   0,     st25_1_late, st25, st25_state, empty_init, ROT0, "Panther",  "Pur Pur Royal",     MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAMEL(1999, cashcas,   0,     st25_1, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Cash Casino",      MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_cashcas)
-GAME(1999, robin,     0,     st25_1, st25, st25_state, empty_init, ROT0, "Panther",  "Robin",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(1999, robin,     0,     st25_1_early, st25, st25_state, empty_init, ROT0, "Panther",  "Robin",             MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2000, bgaction,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Big Action 3000 E", MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2001, helios,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Triomint Helios",   MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2001, stakeoff,  0,     st25_2, st25, st25_state, empty_init, ROT0, "Panther",  "Super Take Off E",  MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
@@ -1443,8 +1565,8 @@ GAME(2005, alphar,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löw
 GAME(2005, spasch,    0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Super Pasch",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2005, supwilly,  0,     st25_3, st25, st25_state, empty_init, ROT0, "Panther",  "Super Willy",       MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2006, bigkick,   0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Big Kick",          MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(2006, galaktca,  0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Galaktica",         MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(2006, galaktca,  0,     st25_3_late, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Galaktica",         MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2007, amarillo,  0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Amarillo",          MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(2007, bluedice,  0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Blue Dice",         MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
-GAME(2007, xeno,      0,     st25_3, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Xeno",              MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(2007, bluedice,  0,     st25_3_late, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Blue Dice",         MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
+GAME(2007, xeno,      0,     st25_3_late, st25, st25_state, empty_init, ROT0, u8"Löwen",  "Xeno",              MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
 GAME(2009, xeins,     0,     st25_4, st25, st25_state, empty_init, ROT0, u8"Löwen",  "X-Eins",            MACHINE_NO_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK)
