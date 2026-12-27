@@ -14,9 +14,11 @@ DEFINE_DEVICE_TYPE(TMS370, tms370_device, "tms370", "Texas Instruments TMS370")
 
 tms370_device::tms370_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
 	cpu_device(mconfig, TMS370, tag, owner, clock),
+	device_serial_interface(mconfig, *this),
 	m_config("program", ENDIANNESS_BIG, 8, 16, 0, address_map_constructor(FUNC(tms370_device::internal_map), this)),
 	m_port_e_in(*this, 0),
-	m_adc_in(*this, 0)
+	m_adc_in(*this, 0),
+	m_txd(*this)
 {
 }
 
@@ -37,10 +39,41 @@ void tms370_device::internal_map(address_map &map)
 		NAME([this]() -> u8 { return m_sccr0; }),
 		NAME([this](u8 data) { m_sccr0 = (m_sccr0 & data & 0x90) | (data & 0x60) | 0x05; }));
 
-	// The SCI transmitter stays empty until serial timing is implemented.
-	map(0x1054, 0x1054).lrw8(
-		NAME([this]() -> u8 { return m_txctl | 0xc0; }),
-		NAME([this](u8 data) { m_txctl = data & 1; }));
+	map(0x1050, 0x105f).lrw8(
+		NAME([this](offs_t offset) -> u8
+		{
+			switch (offset)
+			{
+			case 4: return m_txctl;
+			case 5: return m_rxctl;
+			case 7:
+				if (!machine().side_effects_disabled())
+					m_rxctl &= 1;
+				break;
+			}
+			return m_sci[offset];
+		}),
+		NAME([this](offs_t offset, u8 data)
+		{
+			switch (offset)
+			{
+			case 4: m_txctl = (m_txctl & 0xc0) | (data & 1); return;
+			case 5: m_rxctl = (m_rxctl & 0xfe) | (data & 1); return;
+			case 7: return;
+			case 9:
+				m_sci[9] = data;
+				m_txctl &= 1; // TXBUF now holds a byte, the shift register may still be busy
+				sci_load();
+				return;
+			}
+			u8 const changed = m_sci[offset] ^ data;
+			m_sci[offset] = data;
+			// Changing just TXENA or RXENA must not reset a frame in progress.
+			if (offset == 1 && !(changed & 0x30))
+				sci_load();
+			else if (offset <= 3 && changed)
+				sci_configure();
+		}));
 
 	map(0x1070, 0x1070).lrw8(
 		NAME([this]() -> u8 { return m_adctl; }),
@@ -88,6 +121,8 @@ void tms370_device::device_start()
 	save_item(NAME(m_adena));
 	save_item(NAME(m_sccr0));
 	save_item(NAME(m_txctl));
+	save_item(NAME(m_rxctl));
+	save_item(NAME(m_sci));
 }
 
 u16 tms370_device::read16(u16 address)
@@ -99,7 +134,8 @@ u16 tms370_device::read16(u16 address)
 void tms370_device::device_reset()
 {
 	m_sccr0 = 0x85;
-	m_txctl = 0;
+	std::fill_n(m_sci, 16, 0);
+	sci_configure();
 	m_adc_timer->adjust(attotime::never);
 	m_adctl = m_adstat = m_addata = m_adena = 0;
 	m_pc = read16(0x7ffe);
@@ -118,10 +154,100 @@ u8 tms370_device::pop()
 	return m_mem->read_byte(m_sp--);
 }
 
+// SCI1 asynchronous mode with internal baud generator (SPNU127, chapter 9).
+void tms370_device::sci_configure()
+{
+	u8 const format = m_sci[0];
+	if (!BIT(m_sci[1], 5))
+	{
+		receive_register_reset();
+		transmit_register_reset();
+		m_txctl = (m_txctl & 1) | 0xc0;
+		m_rxctl &= 1;
+		m_txd(1);
+	}
+
+	set_data_frame(1, (format & 7) + 1,
+			BIT(format, 5) ? (BIT(format, 6) ? PARITY_EVEN : PARITY_ODD) : PARITY_NONE,
+			BIT(format, 7) ? STOP_BITS_2 : STOP_BITS_1);
+	unsigned const divisor = (m_sci[2] << 8) | m_sci[3];
+	bool const enabled = (m_sci[1] & 0x30) == 0x30 && BIT(format, 4);
+	set_rate(enabled ? clock() : 0, (divisor + 1) * 32);
+	sci_load();
+}
+
+void tms370_device::sci_load()
+{
+	if ((m_sci[1] & 0x32) == 0x32 && BIT(m_sci[0], 4)
+			&& !BIT(m_txctl, 7) && is_transmit_register_empty())
+	{
+		transmit_register_setup(m_sci[9]);
+		m_txctl |= 0x80;
+	}
+}
+
+void tms370_device::tra_callback()
+{
+	m_txd(transmit_register_get_data_bit());
+}
+
+void tms370_device::tra_complete()
+{
+	sci_load();
+	if (is_transmit_register_empty())
+		m_txctl |= 0x40;
+}
+
+void tms370_device::rcv_complete()
+{
+	receive_register_extract();
+	if ((m_sci[1] & 0x31) != 0x31 || !BIT(m_sci[0], 4))
+		return;
+
+	if (BIT(m_rxctl, 6))
+		m_rxctl |= 0x88;
+	if (is_receive_framing_error())
+		m_rxctl |= 0x90;
+	if (is_receive_parity_error())
+		m_rxctl |= 0x84;
+	m_sci[7] = get_received_char();
+	m_rxctl |= 0x40;
+}
+
+void tms370_device::sci_interrupt()
+{
+	if (!(m_st & 0x0c) || !BIT(m_sci[1], 5) || !((m_txctl | m_rxctl) & 1))
+		return;
+
+	// IE1 has priority over IE2. The receiver wins ties within a level.
+	for (u8 const enable : { 0x04, 0x08 })
+	{
+		if (!(m_st & enable))
+			continue;
+
+		bool const rx = (m_rxctl & 0x41) == 0x41 && BIT(m_sci[15], 5) == (enable == 8);
+		bool const tx = (m_txctl & 0x81) == 0x81 && BIT(m_sci[15], 6) == (enable == 8);
+		if (rx || tx)
+		{
+			m_idle = false;
+			push(m_st);
+			push(m_pc >> 8);
+			push(m_pc);
+			m_st &= ~0x0c;
+			m_pc = read16(rx ? 0x7ff2 : 0x7ff0);
+			m_icount -= 14;
+			return;
+		}
+	}
+}
+
 void tms370_device::execute_run()
 {
-	while (m_icount > 0 && !m_idle)
+	while (m_icount > 0)
 	{
+		sci_interrupt();
+		if (m_idle)
+			break;
 		debugger_instruction_hook(m_pc);
 		execute_one();
 	}

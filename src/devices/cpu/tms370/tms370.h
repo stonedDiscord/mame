@@ -3,11 +3,15 @@
 
 #pragma once
 
-class tms370_device : public cpu_device
+#include "diserial.h"
+
+class tms370_device : public cpu_device, public device_serial_interface
 {
 public:
 	tms370_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
 
+	auto txd_handler() { return m_txd.bind(); }
+	void rxd_w(int state) { rx_w(state); }
 	auto port_e_in() { return m_port_e_in.bind(); }
 	auto adc_in() { return m_adc_in.bind(); }
 
@@ -23,6 +27,12 @@ protected:
 private:
 	void internal_map(address_map &map) ATTR_COLD;
 	void execute_one();
+	void sci_configure();
+	void sci_load();
+	void sci_interrupt();
+	virtual void tra_callback() override;
+	virtual void tra_complete() override;
+	virtual void rcv_complete() override;
 	TIMER_CALLBACK_MEMBER(adc_complete);
 	u16 read16(u16 address);
 	void push(u8 value);
@@ -43,7 +53,10 @@ private:
 	u8 m_st = 0;
 	bool m_idle = false;
 	u8 m_sccr0 = 0;
-	u8 m_txctl = 0;
+	devcb_write_line m_txd;
+	u8 m_sci[16]{};
+	u8 m_txctl = 0xc0;
+	u8 m_rxctl = 0;
 };
 
 DECLARE_DEVICE_TYPE(TMS370, tms370_device)
