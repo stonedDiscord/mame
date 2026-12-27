@@ -44813,11 +44813,13 @@ ballermn
 bgaction
 bigkick
 blizzard
+bluedice
 boosters
 cashcas
 colossos
 cttower
 galaktca
+helios
 jamaica
 macaor
 majesto
@@ -44827,8 +44829,10 @@ purpurr
 robin
 spasch
 stakeoff
+supwilly
 tango
 tobago
+xeins
 xeno
 
 @source:skeleton/sterz80.cpp
