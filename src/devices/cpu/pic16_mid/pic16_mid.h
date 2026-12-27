@@ -53,6 +53,13 @@ public:
 	auto read_b() { return m_read_port[PORTB].bind(); }
 	auto write_b() { return m_write_port[PORTB].bind(); }
 
+	auto read_c() { return m_read_port[PORTC].bind(); }
+	auto write_c() { return m_write_port[PORTC].bind(); }
+	auto read_d() { return m_read_port[PORTD].bind(); }
+	auto write_d() { return m_write_port[PORTD].bind(); }
+	auto read_e() { return m_read_port[PORTE].bind(); }
+	auto write_e() { return m_write_port[PORTE].bind(); }
+
 	void base_map(address_map &map, u8 mirror = 0) ATTR_COLD;
 	void ram_6(address_map &map) ATTR_COLD;
 	void ram_7(address_map &map) ATTR_COLD;
@@ -114,11 +121,13 @@ protected:
 	// special function register
 	u8 m_INTCON;
 
+	void extra_ports(address_map &map);
+
 private:
 	enum
 	{
 		PORTA = 0,
-		PORTB
+		PORTB, PORTC, PORTD, PORTE, PORT_COUNT
 	};
 
 	int m_program_width;
@@ -140,8 +149,8 @@ private:
 	u8      m_STATUS;
 	u8      m_FSR;
 	u8      m_PCLATH;
-	u8      m_port_data[2];
-	u8      m_port_tris[2];
+	u8      m_port_data[PORT_COUNT];
+	u8      m_port_tris[PORT_COUNT];
 	u8      m_porta_mask;
 	u16     m_STACK[8];
 	u16     m_prescaler;  // Note: this is really an 8-bit register
@@ -163,8 +172,8 @@ private:
 	emu_timer *m_wdt_timer;
 
 	// i/o handlers
-	devcb_read8::array<2> m_read_port;
-	devcb_write8::array<2> m_write_port;
+	devcb_read8::array<PORT_COUNT> m_read_port;
+	devcb_write8::array<PORT_COUNT> m_write_port;
 
 	// opcode table entry
 	typedef void (pic16_mid_device::*pic16_ophandler)();
@@ -182,6 +191,7 @@ private:
 	void rom_9(address_map &map) ATTR_COLD;
 	void rom_10(address_map &map) ATTR_COLD;
 	void rom_11(address_map &map) ATTR_COLD;
+	void rom_13(address_map &map) ATTR_COLD;
 	void rom_12(address_map &map) ATTR_COLD;
 
 	void update_timer(int counts);
@@ -246,6 +256,15 @@ private:
 	void op_tris(); // deprecated, but still supported
 	void op_xorlw();
 	void op_xorwf();
+};
+
+class pic16c65b_device : public pic16_mid_device
+{
+public:
+	pic16c65b_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock);
+
+private:
+	void data_map(address_map &map) ATTR_COLD;
 };
 
 class pic16c62x_device : public pic16_mid_device
@@ -516,6 +535,7 @@ private:
 	void data_map(address_map &map) ATTR_COLD;
 };
 
+DECLARE_DEVICE_TYPE(PIC16C65B, pic16c65b_device)
 DECLARE_DEVICE_TYPE(PIC16C620,  pic16c620_device)
 DECLARE_DEVICE_TYPE(PIC16C620A, pic16c620a_device)
 DECLARE_DEVICE_TYPE(PIC16C621,  pic16c621_device)

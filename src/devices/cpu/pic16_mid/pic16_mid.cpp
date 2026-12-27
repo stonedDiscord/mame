@@ -85,6 +85,7 @@ constexpr u16 PC_MASK = 0x1fff;
 //  TYPE DEFINITIONS
 //**************************************************************************
 
+DEFINE_DEVICE_TYPE(PIC16C65B, pic16c65b_device, "pic16c65b", "Microchip PIC16C65B")
 DEFINE_DEVICE_TYPE(PIC16C620,  pic16c620_device,  "pic16c620",  "Microchip PIC16C620")
 DEFINE_DEVICE_TYPE(PIC16C620A, pic16c620a_device, "pic16c620a", "Microchip PIC16C620A")
 DEFINE_DEVICE_TYPE(PIC16C621,  pic16c621_device,  "pic16c621",  "Microchip PIC16C621")
@@ -207,6 +208,7 @@ address_map_constructor pic16_mid_device::rom_map(int program_width)
 	case 9:  return address_map_constructor(FUNC(pic16_mid_device::rom_9), this);
 	case 10: return address_map_constructor(FUNC(pic16_mid_device::rom_10), this);
 	case 11: return address_map_constructor(FUNC(pic16_mid_device::rom_11), this);
+	case 13: return address_map_constructor(FUNC(pic16_mid_device::rom_13), this);
 	case 12: return address_map_constructor(FUNC(pic16_mid_device::rom_12), this);
 	default: throw emu_fatalerror("Invalid PIC16 program width %d", program_width);
 	}
@@ -225,6 +227,52 @@ void pic16_mid_device::rom_10(address_map &map)
 void pic16_mid_device::rom_11(address_map &map)
 {
 	map(0x0000, 0x07ff).rom();
+}
+
+void pic16_mid_device::rom_13(address_map &map)
+{
+	map(0x0000, 0x1fff).rom();
+}
+
+pic16c65b_device::pic16c65b_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock)
+	: pic16_mid_device(mconfig, PIC16C65B, tag, owner, clock, 13, address_map_constructor(FUNC(pic16c65b_device::data_map), this), 0x3f, 0x3f)
+{
+}
+
+void pic16c65b_device::data_map(address_map &map)
+{
+	base_map(map, 0x80);
+	extra_ports(map);
+	map(0x20, 0x7f).ram();
+	map(0xa0, 0xff).ram();
+}
+
+void pic16_mid_device::extra_ports(address_map &map)
+{
+	// Parallel slave mode and peripheral pin overrides are not implemented.
+	map(0x07, 0x09).lrw8(
+		NAME([this](offs_t offset) -> u8
+		{
+			const unsigned port = PORTC + offset;
+			const u8 inputs = m_port_tris[port];
+			return (m_read_port[port](port, inputs) & inputs) | (m_port_data[port] & ~inputs);
+		}),
+		NAME([this](offs_t offset, u8 data)
+		{
+			const unsigned port = PORTC + offset;
+			m_port_data[port] = data;
+			const u8 mask = ~m_port_tris[port];
+			m_write_port[port](port, data & mask, mask);
+		}));
+	map(0x87, 0x89).lrw8(
+		NAME([this](offs_t offset) -> u8 { return m_port_tris[PORTC + offset]; }),
+		NAME([this](offs_t offset, u8 data)
+		{
+			const unsigned port = PORTC + offset;
+			m_port_tris[port] = data;
+			const u8 mask = ~data;
+			m_write_port[port](port, m_port_data[port] & mask, mask);
+		}));
 }
 
 void pic16_mid_device::rom_12(address_map &map)
@@ -595,8 +643,7 @@ void pic16_mid_device::device_reset()
 	set_pc(RESET_VECTOR);
 	m_PREVPC = m_PC;
 
-	m_port_tris[PORTA] = 0xff;
-	m_port_tris[PORTB] = 0xff;
+	std::fill(std::begin(m_port_tris), std::end(m_port_tris), 0xff);
 	m_OPTION = 0xff;
 	m_STATUS = TO_FLAG | PD_FLAG;
 	m_PCLATH = 0;
