@@ -233,6 +233,7 @@ public:
 		m_digits(*this, "digit%u", 0U),
 		m_lamps(*this, "lamp%u%u", 0U, 0U),
 		m_counters(*this, "counter%u", 0U),
+		m_bus_digits(*this, "bdigit%u", 0U),
 		m_beep(*this, "beeper")
 	{ }
 
@@ -299,6 +300,9 @@ private:
 
 	bool m_is_4087 = false;
 
+	uint8_t m_bus_last = 0;          // last value written to the display bus
+	uint16_t m_bus_shift[2][5] = { }; // display shift registers, per group and data line
+
 	required_device<i8085a_cpu_device> m_maincpu;
 	required_device<i8256_device> m_uart;
 	required_device<rs232_port_device> m_rs232;
@@ -312,6 +316,7 @@ private:
 	output_finder<16> m_digits;
 	output_finder<8, 8> m_lamps;
 	output_finder<3> m_counters;
+	output_finder<40> m_bus_digits;
 	required_device<beep_device> m_beep;
 	emu_timer *m_sound_timer;
 	emu_timer *m_coin_timer;
@@ -335,6 +340,7 @@ private:
 	void io_map(address_map &map) ATTR_COLD;
 	void io_4040_map(address_map &map) ATTR_COLD;
 	void io_4109_map(address_map &map) ATTR_COLD;
+	void treffasm_io_map(address_map &map) ATTR_COLD;
 
 	// I8256 ports
 	uint8_t lw_r(); //P1.0-P1.3
@@ -363,6 +369,7 @@ private:
 	void io70(uint8_t data) ATTR_COLD;
 	void io71(uint8_t data) ATTR_COLD;
 	void sounddev(uint8_t data) ATTR_COLD;
+	void display_bus_w(uint8_t data);
 	uint8_t io9r() ATTR_COLD;
 	void io9w(uint8_t data) ATTR_COLD;
 
@@ -402,6 +409,8 @@ void stella8085_state::machine_start()
 	save_item(NAME(m_count));
 	save_item(NAME(m_io71_last));
 	save_item(NAME(m_wheel_bank));
+	save_item(NAME(m_bus_last));
+	save_item(NAME(m_bus_shift));
 	machine().save().register_postload(save_prepost_delegate(FUNC(stella8085_state::update_dip_switches), this));
 }
 
@@ -493,6 +502,12 @@ void stella8085_state::io_4109_map(address_map &map)
 	// The programs probe register 0xE for an RTC with 8-bit registers first, and
 	// fall back to the RTC62421 when the upper nibble can't be written.
 	map(0x00, 0x0f).rw("rtc", FUNC(rtc62421_device::read), FUNC(rtc62421_device::write));
+}
+
+void stella8085_state::treffasm_io_map(address_map &map)
+{
+	io_4109_map(map);
+	map(0x73, 0x73).w(FUNC(stella8085_state::display_bus_w));
 }
 
 /*********************************************
@@ -787,6 +802,44 @@ void stella8085_state::disp_w(uint8_t data)
 	else
 	{
 		output_digit(m_kbd_sl, data);
+	}
+}
+
+// Treff As drives its point displays through port 0x73. D1 is a common clock and D2 and
+// D7 select one of two groups of shift registers. D0 and D3-D6 are five data lines, each
+// feeding a 16-bit chain that drives a multiplexed four-digit display. The program changes
+// the data while the clock is high, so the registers shift on the falling edge. The latch
+// is assumed to follow the falling edge of the group select.
+// TODO: the routine at 0x004c also clocks 16 bits into D3-D6 with neither group selected
+// and strobes 8256 P2.6 around it. This is probably a lamp driver and is not emulated.
+// The program sends the segments of two digits and two digit select bits in each frame:
+//   bits 15-9: first digit c, d, e, g, f, a, b
+//   bit 8:     high for the second and fourth digit, low for the first and third
+//   bits 6-0:  second digit f, a, b, g, d, e, c
+void stella8085_state::display_bus_w(uint8_t data)
+{
+	static constexpr uint8_t SELECT[2] = { 2, 7 };
+	static constexpr uint8_t LINE[5] = { 0, 3, 4, 5, 6 };
+
+	const uint8_t falling = m_bus_last & ~data;
+	m_bus_last = data;
+
+	for (unsigned group = 0; group < 2; group++)
+	{
+		if (BIT(falling, 1) && BIT(data, SELECT[group]))
+			for (unsigned line = 0; line < 5; line++)
+				m_bus_shift[group][line] = (m_bus_shift[group][line] << 1) | BIT(data, LINE[line]);
+
+		if (BIT(falling, SELECT[group]))
+		{
+			for (unsigned line = 0; line < 5; line++)
+			{
+				const uint16_t bits = m_bus_shift[group][line];
+				const unsigned digit = (group * 5 + line) * 4 + BIT(bits, 8);
+				m_bus_digits[digit] = bitswap<7>(bits, 12, 11, 13, 14, 15, 9, 10);
+				m_bus_digits[digit + 2] = bitswap<7>(bits, 3, 6, 1, 2, 0, 4, 5);
+			}
+		}
 	}
 }
 
@@ -1266,6 +1319,24 @@ static INPUT_PORTS_START( sherzas )
 	PORT_BIT( 0x07, IP_ACTIVE_HIGH, IPT_UNKNOWN )
 INPUT_PORTS_END
 
+// Treff As shares the self-test and button handling with Super Herz As.
+static INPUT_PORTS_START( treffasm )
+	PORT_INCLUDE(sherzas)
+
+	PORT_MODIFY("TZ3")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_POKER_HOLD1 ) PORT_NAME("Halten 1")
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_POKER_HOLD2 ) PORT_NAME("Halten 2")
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_POKER_HOLD3 ) PORT_NAME("Halten 3")
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_POKER_HOLD4 ) PORT_NAME("Halten 4")
+	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_POKER_HOLD5 ) PORT_NAME("Halten 5")
+
+	// The program reads both Geben buttons together and ignores them when both are pressed.
+	PORT_MODIFY("TZ4")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_UNKNOWN )
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_BUTTON1 ) PORT_NAME("Geben (left)")
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_BUTTON2 ) PORT_NAME("Geben (right)")
+INPUT_PORTS_END
+
 static INPUT_PORTS_START( herzas )
 	PORT_INCLUDE(extrbltt)
 
@@ -1524,8 +1595,11 @@ void stella8085_state::superpro(machine_config &config)
 
 void stella8085_state::treffasm(machine_config &config)
 {
-	board_4109(config);
+	// Five card flippers with the same drive and light barriers as Kniffi. The program
+	// counts 60 cards of eight steps each and needs the index lit for at least four steps.
+	kniffi(config);
 	m_maincpu->set_addrmap(AS_OPCODES, &stella8085_state::treffasm_opcodes_map);
+	m_maincpu->set_addrmap(AS_IO, &stella8085_state::treffasm_io_map);
 }
 
 void stella8085_state::excellent(machine_config &config)
@@ -1896,7 +1970,7 @@ GAMEL( 1990, v4assef2,        0, kniffi,    mclub,    stella8085_state, empty_in
 GAMEL( 1991, macao,           0, macao,     mclub,    stella8085_state, empty_init, ROT0, "MEGA",   "Macao",             MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1991, mbistro,         0, dicemstr,  disc,     stella8085_state, empty_init, ROT0, "MEGA",   "Bistro",            MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1991, mclub,           0, juwel,     mclub,    stella8085_state, empty_init, ROT0, "Merkur", "Club",              MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
-GAMEL( 1991, treffasm,        0, treffasm,  servicem, stella8085_state, init_treffasm, ROT0, "Merkur", "Treff As (Medaille)", MACHINE_UNEMULATED_PROTECTION | MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
+GAMEL( 1991, treffasm,        0, treffasm,  treffasm, stella8085_state, init_treffasm, ROT0, "Merkur", "Treff As (Medaille)", MACHINE_UNEMULATED_PROTECTION | MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1991, superpro,        0, superpro,  mclub,    stella8085_state, empty_init, ROT0, "Merkur", "Super Pro",         MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1992, m21point,        0, juwel,     m21point, stella8085_state, empty_init, ROT0, "MEGA",   "21 Point",          MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
 GAMEL( 1992, karoas,          0, dicemstr,  servicem, stella8085_state, empty_init, ROT0, "ADP",    "Karo As",           MACHINE_IMPERFECT_SOUND | MACHINE_NOT_WORKING | MACHINE_MECHANICAL | MACHINE_REQUIRES_ARTWORK, layout_adpservice )
