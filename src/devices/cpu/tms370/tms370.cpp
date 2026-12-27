@@ -14,7 +14,9 @@ DEFINE_DEVICE_TYPE(TMS370, tms370_device, "tms370", "Texas Instruments TMS370")
 
 tms370_device::tms370_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
 	cpu_device(mconfig, TMS370, tag, owner, clock),
-	m_config("program", ENDIANNESS_BIG, 8, 16, 0, address_map_constructor(FUNC(tms370_device::internal_map), this))
+	m_config("program", ENDIANNESS_BIG, 8, 16, 0, address_map_constructor(FUNC(tms370_device::internal_map), this)),
+	m_port_e_in(*this, 0),
+	m_adc_in(*this, 0)
 {
 }
 
@@ -39,12 +41,39 @@ void tms370_device::internal_map(address_map &map)
 	map(0x1054, 0x1054).lrw8(
 		NAME([this]() -> u8 { return m_txctl | 0xc0; }),
 		NAME([this](u8 data) { m_txctl = data & 1; }));
+
+	map(0x1070, 0x1070).lrw8(
+		NAME([this]() -> u8 { return m_adctl; }),
+		NAME([this](u8 data)
+		{
+			m_adctl = data;
+			if (BIT(data, 6))
+				m_adc_timer->adjust(attotime::never);
+			if (BIT(data, 7))
+				m_adc_timer->adjust(clocks_to_attotime(164));
+		}));
+	map(0x1071, 0x1071).lrw8(
+		NAME([this]() -> u8 { return m_adstat | (BIT(m_adctl, 7) ? 0 : 4); }),
+		NAME([this](u8 data) { m_adstat = (m_adstat & data & 2) | (data & 1); }));
+	map(0x1072, 0x1072).lr8(NAME([this]() -> u8 { return m_addata; }));
+	map(0x107d, 0x107d).lr8(NAME([this]() -> u8 { return m_port_e_in() & m_adena; }));
+	map(0x107e, 0x107e).lrw8(
+		NAME([this]() -> u8 { return m_adena; }),
+		NAME([this](u8 data) { m_adena = data; }));
+}
+
+TIMER_CALLBACK_MEMBER(tms370_device::adc_complete)
+{
+	m_addata = m_adc_in(m_adctl & 7);
+	m_adctl &= 0x3f;
+	m_adstat |= 2;
 }
 
 void tms370_device::device_start()
 {
 	m_mem = &space(AS_PROGRAM);
 	set_icountptr(m_icount);
+	m_adc_timer = timer_alloc(FUNC(tms370_device::adc_complete), this);
 	state_add(STATE_GENPC, "PC", m_pc);
 	state_add(STATE_GENPCBASE, "CURPC", m_pc).noshow();
 	state_add(STATE_GENFLAGS, "ST", m_st);
@@ -53,6 +82,10 @@ void tms370_device::device_start()
 	save_item(NAME(m_sp));
 	save_item(NAME(m_st));
 	save_item(NAME(m_idle));
+	save_item(NAME(m_adctl));
+	save_item(NAME(m_adstat));
+	save_item(NAME(m_addata));
+	save_item(NAME(m_adena));
 	save_item(NAME(m_sccr0));
 	save_item(NAME(m_txctl));
 }
@@ -67,6 +100,8 @@ void tms370_device::device_reset()
 {
 	m_sccr0 = 0x85;
 	m_txctl = 0;
+	m_adc_timer->adjust(attotime::never);
+	m_adctl = m_adstat = m_addata = m_adena = 0;
 	m_pc = read16(0x7ffe);
 	m_sp = 1;
 	m_st = 0;
@@ -114,7 +149,7 @@ void tms370_device::execute_one()
 		}
 	};
 
-	if (op >= OP_JC && op <= OP_JZ && op != OP_JMPL)
+	if (code.ins.op != OP_JMPL && code.ins.op >= OP_JC && code.ins.op <= OP_JZ)
 	{
 		bool const less = negative != overflow;
 		switch (op)
@@ -280,7 +315,10 @@ void tms370_device::execute_one()
 		{
 			unsigned const dividend = read16(0);
 			if (!src || dividend / src > 255)
-				m_st |= V;
+				{
+				m_st |= C | N | Z | V;
+				m_icount += code.ins.cycles - 14;
+			}
 			else
 			{
 				m_mem->write_byte(0, dividend / src);
