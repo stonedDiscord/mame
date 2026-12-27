@@ -88,6 +88,12 @@ public:
 
 	auto tx_handler() { return m_tx_handler.bind(); }
 	INPUT_CHANGED_MEMBER(coin_inserted);
+	void use_coin_firmware() { m_coin_firmware = true; }
+	void coin_txd(int state)
+	{
+		m_coin_txd = state;
+		m_tx_handler(m_coin_txd && m_bus_txd);
+	}
 
 protected:
 	virtual void device_start() override ATTR_COLD;
@@ -107,6 +113,9 @@ private:
 	char m_command[6]{};
 	u8 m_command_length = 0;
 	bool m_coin_pending = false;
+	bool m_coin_firmware = false;
+	bool m_coin_txd = true;
+	bool m_bus_txd = true;
 };
 
 DEFINE_DEVICE_TYPE_PRIVATE(NSM_BUS, nsm_bus_device, nsm_bus_device, "nsm_bus", "NSM Bus peripherals (HLE)")
@@ -126,6 +135,8 @@ void nsm_bus_device::device_start()
 	save_item(NAME(m_command));
 	save_item(NAME(m_command_length));
 	save_item(NAME(m_coin_pending));
+	save_item(NAME(m_coin_txd));
+	save_item(NAME(m_bus_txd));
 }
 
 void nsm_bus_device::device_reset()
@@ -140,17 +151,20 @@ void nsm_bus_device::device_reset()
 	m_coin_timer->adjust(attotime::never);
 	m_coin_pending = false;
 	m_command_length = 0;
+	m_coin_txd = m_bus_txd = true;
 	m_tx_handler(1);
 }
 
 void nsm_bus_device::tra_callback()
 {
-	m_tx_handler(transmit_register_get_data_bit());
+	// Both peripherals release the shared return line when idle.
+	m_bus_txd = transmit_register_get_data_bit();
+	m_tx_handler(m_coin_txd && m_bus_txd);
 }
 
 INPUT_CHANGED_MEMBER(nsm_bus_device::coin_inserted)
 {
-	if (newval && !m_coin_pending && fifo_empty() && is_transmit_register_empty())
+	if (!m_coin_firmware && newval && !m_coin_pending && fifo_empty() && is_transmit_register_empty())
 	{
 		m_coin_pending = true;
 		for (const char byte : std::string_view(":MB7\n"))
@@ -201,6 +215,13 @@ void nsm_bus_device::received_byte(u8 data)
 	{
 		const std::string_view command(m_command, m_command_length);
 		std::string_view reply;
+		// Leave validator requests and acknowledgements to the EMP on equipped boards.
+		if (m_coin_firmware && command.size() >= 2 && command[1] == 'M')
+		{
+			m_command_length = 0;
+			return;
+		}
+
 		if (command == ":MR")
 		{
 			m_coin_pending = false;
@@ -814,10 +835,14 @@ void st25_state::multiclassic(machine_config &config)
 {
 	st25_3(config);
 
-	// The coin CPU runs independently while the NSM bus still supplies HLE replies.
-	// External memory mode. Clock and address decoding are provisional.
-	tms370_device &coin(TMS370(config, "coin", 4_MHz_XTAL));
+	// The EMP sets BAUD to 15 at 218d. Assuming internal SCI clocking,
+	// 9,600 baud requires a 4.9152 MHz system clock. Address decoding is provisional.
+	tms370_device &coin(TMS370(config, "coin", 4.9152_MHz_XTAL));
 	coin.set_addrmap(AS_PROGRAM, &st25_state::coin_map);
+	auto &bus = *subdevice<nsm_bus_device>("nsm_bus");
+	bus.use_coin_firmware();
+	m_maincpu->txd_handler<1>().append(coin, FUNC(tms370_device::rxd_w));
+	coin.txd_handler().set(bus, FUNC(nsm_bus_device::coin_txd));
 	coin.port_e_in().set_ioport("EMP_E");
 	NVRAM(config, "coin_eeprom", nvram_device::DEFAULT_ALL_0);
 }
@@ -826,8 +851,8 @@ void st25_state::coin_map(address_map &map)
 {
 	map(0x0000, 0x01ff).ram();
 	map(0x1000, 0x100f).ram();
-	map(0x1011, 0x1053).ram();
-	map(0x1055, 0x106f).ram();
+	map(0x1011, 0x104f).ram();
+	map(0x1060, 0x106f).ram();
 	map(0x1073, 0x107c).ram();
 	map(0x107f, 0x10ff).ram();
 	map(0x1f00, 0x1fff).ram().share("coin_eeprom");
