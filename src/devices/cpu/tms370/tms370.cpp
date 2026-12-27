@@ -1,0 +1,328 @@
+// license:BSD-3-Clause
+// copyright-holders:OpenAI
+
+// Texas Instruments TMS370, see SPNU127 chapters 3 and 16.
+// External memory mode. Peripheral file and register file are mapped by the board.
+// TODO: interrupt controller, low-power modes, exact instruction timing.
+
+#include "emu.h"
+#include "tms370.h"
+#include "370dasm.h"
+#include "370ops.h"
+
+DEFINE_DEVICE_TYPE(TMS370, tms370_device, "tms370", "Texas Instruments TMS370")
+
+tms370_device::tms370_device(const machine_config &mconfig, const char *tag, device_t *owner, u32 clock) :
+	cpu_device(mconfig, TMS370, tag, owner, clock),
+	m_config("program", ENDIANNESS_BIG, 8, 16, 0, address_map_constructor(FUNC(tms370_device::internal_map), this))
+{
+}
+
+device_memory_interface::space_config_vector tms370_device::memory_space_config() const
+{
+	return { { AS_PROGRAM, &m_config } };
+}
+
+std::unique_ptr<util::disasm_interface> tms370_device::create_disassembler()
+{
+	return std::make_unique<tms370_disassembler>();
+}
+
+void tms370_device::internal_map(address_map &map)
+{
+	// External processor mode with MC high. Cold start and fault flags clear on zero.
+	map(0x1010, 0x1010).lrw8(
+		NAME([this]() -> u8 { return m_sccr0; }),
+		NAME([this](u8 data) { m_sccr0 = (m_sccr0 & data & 0x90) | (data & 0x60) | 0x05; }));
+
+	// The SCI transmitter stays empty until serial timing is implemented.
+	map(0x1054, 0x1054).lrw8(
+		NAME([this]() -> u8 { return m_txctl | 0xc0; }),
+		NAME([this](u8 data) { m_txctl = data & 1; }));
+}
+
+void tms370_device::device_start()
+{
+	m_mem = &space(AS_PROGRAM);
+	set_icountptr(m_icount);
+	state_add(STATE_GENPC, "PC", m_pc);
+	state_add(STATE_GENPCBASE, "CURPC", m_pc).noshow();
+	state_add(STATE_GENFLAGS, "ST", m_st);
+	state_add(1, "SP", m_sp);
+	save_item(NAME(m_pc));
+	save_item(NAME(m_sp));
+	save_item(NAME(m_st));
+	save_item(NAME(m_idle));
+	save_item(NAME(m_sccr0));
+	save_item(NAME(m_txctl));
+}
+
+u16 tms370_device::read16(u16 address)
+{
+	u16 const high = m_mem->read_byte(address);
+	return (high << 8) | m_mem->read_byte(u16(address + 1));
+}
+
+void tms370_device::device_reset()
+{
+	m_sccr0 = 0x85;
+	m_txctl = 0;
+	m_pc = read16(0x7ffe);
+	m_sp = 1;
+	m_st = 0;
+	m_idle = false;
+}
+
+void tms370_device::push(u8 value)
+{
+	m_mem->write_byte(++m_sp, value);
+}
+
+u8 tms370_device::pop()
+{
+	return m_mem->read_byte(m_sp--);
+}
+
+void tms370_device::execute_run()
+{
+	while (m_icount > 0 && !m_idle)
+	{
+		debugger_instruction_hook(m_pc);
+		execute_one();
+	}
+	if (m_idle)
+		m_icount = 0;
+}
+
+void tms370_device::execute_one()
+{
+	using namespace tms370;
+	constexpr u8 C = 0x80, N = 0x40, Z = 0x20, V = 0x10;
+	auto const code = fetch([this]() { return m_mem->read_byte(m_pc++); });
+	auto const op = code.ins.op;
+	m_icount -= code.ins.cycles;
+	bool const carry = m_st & C;
+	bool const negative = m_st & N;
+	bool const zero = m_st & Z;
+	bool const overflow = m_st & V;
+	auto branch = [&](bool take)
+	{
+		if (take)
+		{
+			m_pc += code.displacement;
+			m_icount -= 2;
+		}
+	};
+
+	if (op >= OP_JC && op <= OP_JZ && op != OP_JMPL)
+	{
+		bool const less = negative != overflow;
+		switch (op)
+		{
+		case OP_JMP: branch(true); break;
+		case OP_JN: branch(negative); break;
+		case OP_JZ: branch(zero); break;
+		case OP_JC: branch(carry); break;
+		case OP_JP: branch(!negative && !zero); break;
+		case OP_JPZ: branch(!negative); break;
+		case OP_JNZ: branch(!zero); break;
+		case OP_JNC: branch(!carry); break;
+		case OP_JV: branch(overflow); break;
+		case OP_JL: branch(less); break;
+		case OP_JLE: branch(less || zero); break;
+		case OP_JHS: branch(carry || zero); break;
+		case OP_JNV: branch(!overflow); break;
+		case OP_JGE: branch(!less); break;
+		case OP_JG: branch(!less && !zero); break;
+		case OP_JLO: branch(!carry && !zero); break;
+		default: break;
+		}
+		return;
+	}
+
+	auto address = [&](operand arg) -> u16
+	{
+		switch (arg.type)
+		{
+		case breg: return 1;
+		case port: return 0x1000 + arg.value;
+		case stack: return u8(m_sp + arg.value);
+		case indexed: case word_b: return arg.value + m_mem->read_byte(1);
+		case indirect: return read16(u8(arg.value - 1));
+		case offset: return arg.value + read16(u8(arg.base - 1));
+		default: return arg.value;
+		}
+	};
+	auto read = [&](operand arg) -> unsigned
+	{
+		switch (arg.type)
+		{
+		case status: return m_st;
+		case imm: case word: case word_b: return address(arg);
+		case pair: return read16(u8(arg.value - 1));
+		case offset:
+			if (op == OP_MOVW)
+				return address(arg);
+			break;
+		default: break;
+		}
+		return m_mem->read_byte(address(arg));
+	};
+	auto flags = [&](unsigned value, bool c = false, bool v = false)
+	{
+		m_st = (m_st & 0x0f) | (c ? C : 0) | (BIT(value, 7) ? N : 0) | (u8(value) ? 0 : Z) | (v ? V : 0);
+	};
+	auto write_pair = [&](u8 low, u16 value)
+	{
+		m_mem->write_byte(u8(low - 1), value >> 8);
+		m_mem->write_byte(low, value);
+		flags(value >> 8);
+	};
+
+	switch (op)
+	{
+	case OP_NOP: return;
+	case OP_IDLE: m_idle = true; return;
+	case OP_LDST: m_st = code.src.value; return;
+	case OP_SETC: flags(0, true); return;
+	case OP_LDSP: m_sp = m_mem->read_byte(1); return;
+	case OP_STSP: m_mem->write_byte(1, m_sp); return;
+	case OP_PUSH:
+		{
+			u8 const value = read(code.src);
+			push(value);
+			if (code.src.type != status)
+				flags(value);
+			return;
+		}
+	case OP_RTI:
+	case OP_RTS:
+		m_pc = pop();
+		m_pc |= u16(pop()) << 8;
+		if (op == OP_RTI)
+			m_st = pop();
+		return;
+	case OP_CALL: case OP_CALLR: case OP_TRAP: case OP_BR: case OP_JMPL:
+		{
+			u16 const target = op == OP_TRAP ? read16(0x7fde - 2 * code.src.value) : address(code.src);
+			if (op == OP_CALL || op == OP_CALLR || op == OP_TRAP)
+			{
+				push(m_pc >> 8);
+				push(m_pc);
+			}
+			m_pc = (op == OP_CALLR || op == OP_JMPL) ? m_pc + target : target;
+			return;
+		}
+	case OP_MOVW: write_pair(code.dst.value, read(code.src)); return;
+	case OP_INCW:
+		{
+			unsigned const old = read(code.dst);
+			unsigned const addend = u16(s8(code.src.value));
+			unsigned const sum = old + addend;
+			write_pair(code.dst.value, sum);
+			flags(sum >> 8, sum > 0xffff, BIT(~(old ^ addend) & (old ^ sum), 15));
+			return;
+		}
+	case OP_ILLEGAL:
+		logerror("%s: undefined TMS370 instruction\n", machine().describe_context());
+		return;
+	default: break;
+	}
+
+	operand const dest = code.dst.type == none ? code.src : code.dst;
+	unsigned const src = code.dst.type == none ? 0 : read(code.src);
+	unsigned const dst = (op == OP_MOV || op == OP_POP) ? 0 : read(dest);
+	unsigned result = dst;
+	bool c = false, v = false;
+	switch (op)
+	{
+	case OP_MOV: result = src; break;
+	case OP_POP:
+		result = pop();
+		if (dest.type == status)
+		{
+			m_st = result;
+			return;
+		}
+		break;
+	case OP_BTJO:
+	case OP_BTJZ:
+		result = src & (op == OP_BTJO ? dst : ~dst);
+		flags(result);
+		branch(result != 0);
+		return;
+	case OP_DJNZ:
+		m_mem->write_byte(address(dest), dst - 1);
+		branch(dst != 1);
+		return;
+	case OP_CLR: result = 0; break;
+	case OP_INV: result = ~dst; break;
+	case OP_COMPL: result = -dst; c = !dst; break;
+	case OP_SWAP: result = (dst << 4) | (dst >> 4); break;
+	case OP_XCHB:
+		result = m_mem->read_byte(1);
+		m_mem->write_byte(1, dst);
+		break;
+	case OP_TST: flags(dst); return;
+	case OP_AND: result = dst & src; break;
+	case OP_OR: result = dst | src; break;
+	case OP_XOR: result = dst ^ src; break;
+	case OP_RL: case OP_RLC:
+		c = BIT(dst, 7);
+		result = (dst << 1) | (op == OP_RL ? c : carry);
+		break;
+	case OP_RR: case OP_RRC:
+		c = BIT(dst, 0);
+		result = (dst >> 1) | ((op == OP_RR ? c : carry) << 7);
+		break;
+	case OP_MPY: write_pair(1, dst * src); return;
+	case OP_DIV:
+		{
+			unsigned const dividend = read16(0);
+			if (!src || dividend / src > 255)
+				m_st |= V;
+			else
+			{
+				m_mem->write_byte(0, dividend / src);
+				m_mem->write_byte(1, dividend % src);
+				flags(dividend / src);
+			}
+			return;
+		}
+	case OP_DAC: case OP_DSB:
+		{
+			bool const subtract = op == OP_DSB;
+			int const a = (dst >> 4) * 10 + (dst & 15);
+			int const b = (src >> 4) * 10 + (src & 15);
+			int const decimal = subtract ? a - b - !carry : a + b + carry;
+			c = subtract ? decimal >= 0 : decimal >= 100;
+			int const digits = (decimal + 200) % 100;
+			result = ((digits / 10) << 4) | (digits % 10);
+			break;
+		}
+	case OP_ADD: case OP_ADC: case OP_INC:
+		{
+			unsigned const rhs = op == OP_INC ? 1 : src;
+			result = dst + rhs + (op == OP_ADC && carry);
+			c = result > 255;
+			v = BIT(~(dst ^ rhs) & (dst ^ result), 7);
+			break;
+		}
+	case OP_SUB: case OP_SBB: case OP_CMP: case OP_DEC:
+		{
+			unsigned const rhs = op == OP_DEC ? 1 : src;
+			result = dst - rhs - (op == OP_SBB && !carry);
+			c = result <= 255;
+			v = BIT((dst ^ rhs) & (dst ^ result), 7);
+			if (op == OP_CMP)
+			{
+				flags(result, c, v);
+				return;
+			}
+			break;
+		}
+	default: return;
+	}
+	flags(result, c, v);
+	m_mem->write_byte(address(dest), result);
+}

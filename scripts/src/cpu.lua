@@ -2982,6 +2982,24 @@ if opt_tool(CPUS, "TMS1000") then
 end
 
 --------------------------------------------------
+-- Texas Instruments TMS370
+--@src/devices/cpu/tms370/tms370.h,CPUS["TMS370"] = true
+---------------------------------------------------
+
+if CPUS["TMS370"] then
+	files {
+		MAME_DIR .. "src/devices/cpu/tms370/tms370.cpp",
+		MAME_DIR .. "src/devices/cpu/tms370/tms370.h",
+	}
+end
+
+if opt_tool(CPUS, "TMS370") then
+	table.insert(disasm_files, MAME_DIR .. "src/devices/cpu/tms370/370dasm.cpp")
+	table.insert(disasm_files, MAME_DIR .. "src/devices/cpu/tms370/370dasm.h")
+	table.insert(disasm_files, MAME_DIR .. "src/devices/cpu/tms370/370ops.h")
+end
+
+---------------------------------------------------
 -- Texas Instruments TMS7000 series
 --@src/devices/cpu/tms7000/tms7000.h,CPUS["TMS7000"] = true
 --------------------------------------------------
