@@ -49,9 +49,10 @@ RAM: Mosel-Vitelic V62C518256LL-70P 32Kx8 SRAM
  | [CONNECTOR]  |
  ________________
 
- Starting a set without a Timekeeper dump: hold 4 on the service keyboard while the
- machine powers up with blank NVRAM. The software then initializes the memory. Blizzard
- and Tango don't need this, they initialize it themselves and start on the second boot.
+ Sets without a Timekeeper dump need a factory initialization. This normally means holding
+ 4 on the service keyboard while powering up with a code in the Timekeeper. The driver
+ provides both if it hasn't been done yet. Blizzard and Tango don't need this, they
+ initialize the memory themselves and start on the second boot.
 
  Messages that are not emulation faults:
  E88 - battery-backed memory failed its check. It is repaired, but can take several
@@ -393,6 +394,9 @@ private:
 	void protection_w(u8 data);
 	void sound_strobe_w(u8 data);
 	void p0_w(u8 data);
+	static constexpr offs_t FACTORY_CODE = 0x1fee; // Timekeeper offset
+
+	bool factory_init_pending();
 	u8 service_keys_r();
 	void service_data_w(int state);
 	void board_data_w(int state);
@@ -480,6 +484,12 @@ void st25_state::p0_w(u8 data)
 	m_service_lower_bank = !BIT(data, 5);
 }
 
+bool st25_state::factory_init_pending()
+{
+	// The software clears the code once it has initialized the memory.
+	return m_rtc->read(FACTORY_CODE) == 0xbd && m_rtc->read(FACTORY_CODE + 1) == 0x2e;
+}
+
 u8 st25_state::service_keys_r()
 {
 	// PT7 is the firmware's inhibit input. Keep it low during normal operation.
@@ -489,7 +499,9 @@ u8 st25_state::service_keys_r()
 
 	// The firmware takes the keys in the first sample, then masks them
 	// out of the second sample to identify keys from the other bank.
-	const u8 upper = m_service_keys[0]->read() & idle;
+	u8 upper = m_service_keys[0]->read() & idle;
+	if (factory_init_pending())
+		upper &= ~0x01; // Simulate holding 4 until the memory is initialized.
 	return m_service_lower_bank ? upper & m_service_keys[1]->read() : upper;
 }
 
@@ -750,6 +762,16 @@ void st25_state::machine_reset()
 		m_motorcpu->suspend(SUSPEND_REASON_DISABLE, true);
 	m_motor_timer->adjust(attotime::never);
 
+	// Also initialize NVRAM saved before the default contents included the code.
+	// The code reads 0000 afterwards, and in all Timekeeper dumps.
+	const u8 *const defaults = memregion("nvram") ? memregion("nvram")->base() : nullptr;
+	if (defaults && defaults[FACTORY_CODE] == 0xbd && defaults[FACTORY_CODE + 1] == 0x2e
+			&& m_rtc->read(FACTORY_CODE) == 0xff && m_rtc->read(FACTORY_CODE + 1) == 0xff)
+	{
+		m_rtc->write(FACTORY_CODE, defaults[FACTORY_CODE]);
+		m_rtc->write(FACTORY_CODE + 1, defaults[FACTORY_CODE + 1]);
+	}
+
 	// Tobago can loop indefinitely while reading its history if the
 	// Timekeeper has no saved history pointer. Reconstruct the empty
 	// history pointer from the firmware's ring base (A130:008A).
@@ -965,8 +987,8 @@ void st25_state::st25_4(machine_config &config)
 	ROM_REGION16_LE(0x4016, "motor25_4", 0) \
 	ROMX_LOAD("nsm_motorsteuerung_25.4_121937_18.05.1999_microchip-pic16c65b.bin", 0x0000, 0x4016, CRC(285aca0b) SHA1(14dc294f3c6e22ea3da13dab2e34178dc23b66bd), ROM_BIOS(2))
 
-// No Timekeeper dump. Offsets 1FEE and 1FF0 hold the code 11965 (2EBD). Holding 4 on the
-// service keyboard at power-on then makes the software initialize the rest of the memory.
+// No Timekeeper dump. Offsets 1FEE and 1FF0 hold the code 11965 (2EBD), which allows
+// the factory initialization.
 #define ST25_BLANK_TIMEKEEPER \
 	ROM_REGION(0x2000, "nvram", ROMREGION_ERASEFF) \
 	ROM_FILL(0x1fee, 1, 0xbd) \
