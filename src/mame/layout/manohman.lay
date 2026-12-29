@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<!-- license:BSD-3-Clause -->
+<mamelayout version="2">
+	<element name="lamp">
+		<disk state="0"><color red="0.22" green="0.18" blue="0.12" /></disk>
+		<disk state="1"><color red="1" green="0.8" blue="0.25" /></disk>
+	</element>
+	<repeat count="48">
+		<param name="i" start="0" increment="1" />
+		<element name="label~i~"><text string="~i~" /></element>
+	</repeat>
+
+	<element name="credits"><text string="Credits" /></element>
+	<element name="digit">
+		<led7seg><color red="1" green="0.22" blue="0.08" /></led7seg>
+	</element>
+
+	<view name="Debug">
+		<element ref="credits"><bounds x="54" y="10" width="7" height="1.5" /></element>
+		<element name="digit0" ref="digit"><bounds x="55.5" y="12" width="4" height="6" /></element>
+		<repeat count="48">
+			<param name="c" start="0" increment="1" />
+			<element ref="label~c~"><bounds x="~c~" y="-1" width="0.8" height="0.6" /></element>
+		</repeat>
+		<repeat count="20">
+			<param name="r" start="0" increment="1" />
+			<element ref="label~r~"><bounds x="-1" y="~r~" width="0.8" height="0.8" /></element>
+			<repeat count="48">
+				<param name="col" start="0" increment="1" />
+				<element name="lamp~r~_~col~" ref="lamp"><bounds x="~col~" y="~r~" width="0.8" height="0.8" /></element>
+			</repeat>
+		</repeat>
+		<repeat count="8">
+			<param name="r" start="0" increment="1" />
+			<element ref="label~r~"><bounds x="49" y="~r~" width="0.8" height="0.8" /></element>
+			<repeat count="16">
+				<param name="bit" start="15" increment="-1" />
+				<param name="x" start="50" increment="1" />
+				<element name="shift~r~_~bit~" ref="lamp"><bounds x="~x~" y="~r~" width="0.8" height="0.8" /></element>
+			</repeat>
+		</repeat>
+	</view>
+</mamelayout>
