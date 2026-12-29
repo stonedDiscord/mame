@@ -145,6 +145,7 @@
 #include "screen.h"
 #include "speaker.h"
 
+#include "backgamn.lh"
 #include "manohman.lh"
 
 
@@ -664,6 +665,8 @@ void manohman_state::base(machine_config &config)
 void manohman_state::backgamn(machine_config &config)
 {
 	base(config);
+	config.set_default_layout(layout_backgamn);
+
 	screen_device &screen(SCREEN(config, "screen"));
 	screen.set_refresh_hz(50);
 	screen.set_size(120, 7);
