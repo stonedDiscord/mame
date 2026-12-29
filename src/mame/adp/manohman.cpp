@@ -336,6 +336,11 @@ void manohman_state::pit_pa_w(uint8_t data)
 	// Firmware pulses PA5 after shifting sixteen bytes for each row.
 	if (BIT(data, 5) && !m_lamp_strobe)
 	{
+		// PC6 is an input ($100009 = $04). Use the periodic scan strobe
+		// as a watchdog heartbeat until the MAX696 WDI trace is confirmed.
+		if (ioport("COINS"))
+			m_watchdog->watchdog_reset();
+
 		for (unsigned i = 0; i < 8; ++i)
 			for (unsigned bit = 0; bit < 16; ++bit)
 				m_shift[i][bit] = BIT(m_data[i], bit);
@@ -366,9 +371,8 @@ uint8_t manohman_state::pit_pc_r()
 
 void manohman_state::pit_pc_w(uint8_t data)
 {
-  logerror("%06x: PIT PC write %02x\n", m_maincpu->pc(), data);
-  if (BIT(data,6))
-	m_watchdog->watchdog_reset();
+	if (!ioport("COINS") && BIT(data, 6))
+		m_watchdog->watchdog_reset();
 }
 
 uint8_t manohman_state::duart_in_r()
@@ -552,7 +556,9 @@ static INPUT_PORTS_START( manohman )
 
 	PORT_START("COINS")
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(7)
-	PORT_BIT( 0x1d, IP_ACTIVE_LOW, IPT_UNUSED )
+	PORT_BIT( 0x04, IP_ACTIVE_LOW, IPT_COIN2 ) PORT_IMPULSE(7)
+	PORT_BIT( 0x08, IP_ACTIVE_LOW, IPT_COIN3 ) PORT_IMPULSE(7)
+	PORT_BIT( 0x11, IP_ACTIVE_LOW, IPT_UNUSED )
 
 	// Player pairs at $dd90. The second button buys entry, the first is
 	// also polled during play ($8f90). $b3e2 checks the shared start switch.
@@ -707,6 +713,6 @@ ROM_END
 *********************************************/
 
 //    YEAR  NAME       PARENT    MACHINE   INPUT     STATE           INIT        ROT   COMPANY   FULLNAME                FLAGS
-GAME( 199?, manohman,  0,        manohman, manohman, manohman_state, empty_init, ROT0, "Merkur", "Mann, oh-Mann",        MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
+GAME( 199?, manohman,  0,        manohman, manohman, manohman_state, empty_init, ROT0, "Merkur", "Mann, oh-Mann",        MACHINE_NOT_WORKING | MACHINE_IMPERFECT_SOUND | MACHINE_REQUIRES_ARTWORK )
 GAME( 1990, backgamn,  0,        backgamn, backgamn, manohman_state, empty_init, ROT0, "Merkur", "Backgammon",           MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
 GAME( 1990, backgamnw, backgamn, backgamn, backgamn, manohman_state, empty_init, ROT0, "Merkur", "Backgammon (Wand)",    MACHINE_NOT_WORKING | MACHINE_NO_SOUND | MACHINE_REQUIRES_ARTWORK )
