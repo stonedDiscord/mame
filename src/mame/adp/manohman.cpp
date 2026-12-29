@@ -316,6 +316,7 @@ uint8_t manohman_state::buttons_r()
 
 	switch (m_zeilen)
 	{
+	case 1: return ioport("SERVICE")->read();
 	case 4: return ioport("ROW4")->read();
 	case 5: return ioport("ROW5")->read();
 	case 6: return ioport("ROW6")->read();
@@ -360,7 +361,7 @@ void manohman_state::pit_pb_w(uint8_t data)
 
 uint8_t manohman_state::pit_pc_r()
 {
-	return m_input_bank ? ioport("INIT")->read() & 0x40 : 0;
+	return 0;
 }
 
 void manohman_state::pit_pc_w(uint8_t data)
@@ -373,12 +374,22 @@ void manohman_state::pit_pc_w(uint8_t data)
 uint8_t manohman_state::duart_in_r()
 {
 	// $18f4 samples two banks using OP7, with IP6 as the bank feedback.
-	return m_input_bank ? (ioport("INIT")->read() & 1) : 0x40;
+	if (!ioport("KEYS"))
+		return 0x40;
+
+	return m_input_bank ? (0x40 | (ioport("INIT")->read() & 0x3f)) : (ioport("KEYS")->read() & 0x3f);
 }
 
 void manohman_state::duart_out_w(uint8_t data)
 {
-  //logerror("%06x: DUART write %02x\n", m_maincpu->pc(), data); // service?
+	if (!ioport("KEYS"))
+		return;
+
+	// $193c and $1948 append H3 and H1 from the PIT status register.
+	m_input_bank = BIT(data, 7);
+	const u8 keys = m_input_bank ? ioport("INIT")->read() : ioport("KEYS")->read();
+	m_pit->h3_w(BIT(keys, 7));
+	m_pit->h1_w(BIT(keys, 6));
 }
 
 uint32_t manohman_state::screen_update(screen_device &screen, bitmap_ind16 &bitmap, const rectangle &cliprect)
@@ -495,6 +506,9 @@ INPUT_PORTS_END
 
 static INPUT_PORTS_START( common )
 	PORT_START("INIT")
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service B1") PORT_CODE(KEYCODE_MINUS_PAD)
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service B2") PORT_CODE(KEYCODE_PLUS_PAD)
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service B3") PORT_CODE(KEYCODE_ENTER_PAD)
 	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_SERVICE1 ) PORT_NAME("Initialize 1") PORT_CODE(KEYCODE_F1)
 	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_SERVICE2 ) PORT_NAME("Initialize 2") PORT_CODE(KEYCODE_F2)
 
@@ -520,6 +534,21 @@ static INPUT_PORTS_START( manohman )
 
 	PORT_MODIFY("BUTTONS")
 	PORT_BIT( 0xff, IP_ACTIVE_LOW, IPT_UNUSED )
+
+	PORT_START("KEYS")
+	PORT_BIT( 0x01, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A0") PORT_CODE(KEYCODE_0_PAD)
+	PORT_BIT( 0x02, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A1 (Toggle Price)") PORT_CODE(KEYCODE_1_PAD)
+	PORT_BIT( 0x04, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A2") PORT_CODE(KEYCODE_2_PAD)
+	PORT_BIT( 0x08, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A3 (Settings)") PORT_CODE(KEYCODE_3_PAD)
+	PORT_BIT( 0x10, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A4") PORT_CODE(KEYCODE_4_PAD)
+	PORT_BIT( 0x20, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A5") PORT_CODE(KEYCODE_5_PAD)
+
+	PORT_BIT( 0x40, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A6") PORT_CODE(KEYCODE_6_PAD)
+	PORT_BIT( 0x80, IP_ACTIVE_HIGH, IPT_KEYPAD ) PORT_NAME("Service A7 (Exit)") PORT_CODE(KEYCODE_7_PAD)
+
+	PORT_START("SERVICE")
+	PORT_BIT( 0x20, IP_ACTIVE_LOW, IPT_SERVICE ) PORT_NAME("Cabinet Service Switch") PORT_CODE(KEYCODE_9) PORT_TOGGLE
+	PORT_BIT( 0xdf, IP_ACTIVE_LOW, IPT_UNUSED )
 
 	PORT_START("COINS")
 	PORT_BIT( 0x02, IP_ACTIVE_LOW, IPT_COIN1 ) PORT_IMPULSE(7)
